@@ -4,13 +4,15 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_PATH="$PROJECT_ROOT/dist/MagnetLinker.app"
 CONTENTS_PATH="$APP_PATH/Contents"
+BUILD_PATH="$PROJECT_ROOT/.build/arm64"
 
 swift build --package-path "$PROJECT_ROOT" --triple arm64-apple-macosx27.0 \
-  --configuration release --product MagnetLinker --build-path "$PROJECT_ROOT/.build/arm64"
+  --configuration release --product MagnetLinker --build-path "$BUILD_PATH"
+BIN_PATH="$(swift build --package-path "$PROJECT_ROOT" --triple arm64-apple-macosx27.0 \
+  --configuration release --product MagnetLinker --build-path "$BUILD_PATH" --show-bin-path)"
 
 mkdir -p "$CONTENTS_PATH/MacOS" "$CONTENTS_PATH/Resources"
-cp "$PROJECT_ROOT/.build/arm64/out/Products/Release/MagnetLinker" \
-  "$CONTENTS_PATH/MacOS/MagnetLinker"
+cp "$BIN_PATH/MagnetLinker" "$CONTENTS_PATH/MacOS/MagnetLinker"
 cp "$PROJECT_ROOT/Resources/icon.icns" "$CONTENTS_PATH/Resources/AppIcon.icns"
 cp "$PROJECT_ROOT/Resources/icon.png" "$CONTENTS_PATH/Resources/icon.png"
 chmod 755 "$CONTENTS_PATH/MacOS/MagnetLinker"
