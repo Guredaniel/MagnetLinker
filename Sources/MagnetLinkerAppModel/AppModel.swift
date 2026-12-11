@@ -14,22 +14,31 @@ public final class AppModel: ObservableObject {
   @Published public private(set) var connectionTestMessage = ""
   @Published public private(set) var isTestingConnection = false
   @Published public private(set) var connectionTestSucceeded: Bool?
+  @Published public private(set) var canRetryLastSubmission = false
+  @Published public private(set) var isSubmitting = false
   private let settingsStore: SettingsStore
   private let credentialStore: any CredentialStore
   private let client: QBittorrentClient
   private let loginLaunchManager: any LoginLaunchManaging
+  private let errorPresenter: (String) -> Void
+  private let informationPresenter: (String) -> Void
+  private let notificationSender: (String, @escaping @Sendable (Error?) -> Void) -> Void
   private var clipboardTimer: Timer?
   private var clipboardMagnetDetector = ClipboardMagnetDetector()
   private var rememberedKind: ContentKind?
   private var rememberedUntil: Date?
   private var hasStarted = false
+  private var pendingSubmission: PendingSubmission?
+  private var activeSubmissionID: UUID?
 
   private convenience init() {
     self.init(
       settingsStore: SettingsStore(),
       credentialStore: KeychainCredentialStore(),
       client: QBittorrentClient(),
-      loginLaunchManager: SystemLoginLaunchManager()
+      loginLaunchManager: SystemLoginLaunchManager(),
+      errorPresenter: Self.presentError,
+      notificationSender: Self.sendSystemNotification
     )
   }
 
@@ -37,12 +46,18 @@ public final class AppModel: ObservableObject {
     settingsStore: SettingsStore,
     credentialStore: any CredentialStore,
     client: QBittorrentClient,
-    loginLaunchManager: any LoginLaunchManaging
+    loginLaunchManager: any LoginLaunchManaging,
+    errorPresenter: ((String) -> Void)? = nil,
+    informationPresenter: ((String) -> Void)? = nil,
+    notificationSender: ((String, @escaping @Sendable (Error?) -> Void) -> Void)? = nil
   ) {
     self.settingsStore = settingsStore
     self.credentialStore = credentialStore
     self.client = client
     self.loginLaunchManager = loginLaunchManager
+    self.errorPresenter = errorPresenter ?? Self.presentError
+    self.informationPresenter = informationPresenter ?? Self.presentInformation
+    self.notificationSender = notificationSender ?? Self.sendSystemNotification
     let loaded: AppSettings
     do {
       loaded = try settingsStore.load()
@@ -253,34 +268,19 @@ public final class AppModel: ObservableObject {
       status = "Choose a .torrent file."
       return
     }
-    let accessed = url.startAccessingSecurityScopedResource()
     guard
       let selection = chooseContentKind(
         description: url.lastPathComponent
       )
     else {
-      if accessed { url.stopAccessingSecurityScopedResource() }
       return
     }
-    Task {
-      defer {
-        if accessed { url.stopAccessingSecurityScopedResource() }
-      }
-      do {
-        let credentials = try credentialStore.load()
-        try await client.addTorrentFile(
-          at: url,
-          url: settings.qbittorrentURL,
-          credentials: credentials,
-          settings: settings,
-          kind: selection
-        )
-        completeSubmission()
-      } catch {
-        status = error.localizedDescription
-        showError(error.localizedDescription)
-      }
-    }
+    startSubmission(.torrentFile(url, selection), isRetry: false)
+  }
+
+  public func retryLastSubmission() {
+    guard !isSubmitting, let pendingSubmission else { return }
+    startSubmission(pendingSubmission, isRetry: true)
   }
 
   private func processMagnet(_ magnet: String) {
@@ -290,22 +290,89 @@ public final class AppModel: ObservableObject {
       return
     }
     guard let selection = chooseContentKind(description: "Magnet link") else { return }
+    submitMagnet(magnet, kind: selection)
+  }
+
+  func submitMagnet(_ magnet: String, kind: ContentKind) {
+    startSubmission(.magnet(magnet, kind), isRetry: false)
+  }
+
+  private func startSubmission(_ submission: PendingSubmission, isRetry: Bool) {
+    let submissionID = UUID()
+    activeSubmissionID = submissionID
+    isSubmitting = true
+    if !isRetry {
+      pendingSubmission = nil
+      canRetryLastSubmission = false
+    }
+
     Task {
+      defer {
+        if activeSubmissionID == submissionID {
+          isSubmitting = false
+        }
+      }
       do {
         let credentials = try credentialStore.load()
-        try await client.addMagnet(
-          magnet,
-          url: settings.qbittorrentURL,
-          credentials: credentials,
-          settings: settings,
-          kind: selection
-        )
-        completeSubmission()
+        let result: TorrentSubmissionResult
+        switch submission {
+        case .magnet(let magnet, let kind):
+          result = try await client.addMagnet(
+            magnet,
+            url: settings.qbittorrentURL,
+            credentials: credentials,
+            settings: settings,
+            kind: kind
+          )
+        case .torrentFile(let url, let kind):
+          let accessed = url.startAccessingSecurityScopedResource()
+          defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+          }
+          result = try await client.addTorrentFile(
+            at: url,
+            url: settings.qbittorrentURL,
+            credentials: credentials,
+            settings: settings,
+            kind: kind
+          )
+        }
+        guard activeSubmissionID == submissionID else { return }
+        pendingSubmission = nil
+        canRetryLastSubmission = false
+        switch result {
+        case .added:
+          completeSubmission()
+        case .alreadyExists(let name):
+          let message =
+            name.map { "Already in qBittorrent: \($0)" }
+            ?? "This torrent is already in qBittorrent"
+          status = message
+          showInformation(message)
+          sendNotification(message, failurePrefix: "\(message), but")
+        }
       } catch {
-        status = error.localizedDescription
-        showError(error.localizedDescription)
+        guard activeSubmissionID == submissionID else { return }
+        if isNetworkFailure(error) {
+          pendingSubmission = submission
+          canRetryLastSubmission = true
+          status =
+            "\(error.localizedDescription) Reconnect to qBittorrent, then choose Retry Last Submission."
+        } else {
+          pendingSubmission = nil
+          canRetryLastSubmission = false
+          status = error.localizedDescription
+        }
+        showError(status)
       }
     }
+  }
+
+  private func isNetworkFailure(_ error: Error) -> Bool {
+    guard let qbittorrentError = error as? QBittorrentError,
+      case .networkFailure = qbittorrentError
+    else { return false }
+    return true
   }
 
   private func chooseContentKind(
@@ -360,21 +427,37 @@ public final class AppModel: ObservableObject {
 
   private func completeSubmission() {
     status = "Torrent sent to qBittorrent"
+    sendNotification(status, failurePrefix: "Torrent was added, but")
+  }
+
+  private func sendNotification(_ message: String, failurePrefix: String) {
+    notificationSender(message) { [weak self] error in
+      guard let error else { return }
+      Task { @MainActor in
+        self?.status =
+          "\(failurePrefix) \(self?.notificationErrorMessage(error) ?? error.localizedDescription)"
+      }
+    }
+  }
+
+  private static func sendSystemNotification(
+    _ message: String,
+    completion: @escaping @Sendable (Error?) -> Void
+  ) {
     let content = UNMutableNotificationContent()
     content.title = "MagnetLinker"
-    content.body = status
+    content.body = message
     let request = UNNotificationRequest(
       identifier: UUID().uuidString,
       content: content,
       trigger: nil
     )
-    UNUserNotificationCenter.current().add(request) { [weak self] error in
-      guard let error else { return }
-      Task { @MainActor in
-        self?.status =
-          "Torrent was added, but \(self?.notificationErrorMessage(error) ?? error.localizedDescription)"
-      }
-    }
+    UNUserNotificationCenter.current().add(request, withCompletionHandler: completion)
+  }
+
+  private enum PendingSubmission {
+    case magnet(String, ContentKind)
+    case torrentFile(URL, ContentKind)
   }
 
   private func requestNotificationAuthorization() {
@@ -417,11 +500,29 @@ public final class AppModel: ObservableObject {
   }
 
   private func showError(_ message: String) {
+    errorPresenter(message)
+  }
+
+  private func showInformation(_ message: String) {
+    informationPresenter(message)
+  }
+
+  private static func presentError(_ message: String) {
     NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()
     alert.messageText = "MagnetLinker"
     alert.informativeText = message
     alert.alertStyle = .warning
+    alert.addButton(withTitle: "OK")
+    alert.runModal()
+  }
+
+  private static func presentInformation(_ message: String) {
+    NSApp.activate(ignoringOtherApps: true)
+    let alert = NSAlert()
+    alert.messageText = "Torrent Already in qBittorrent"
+    alert.informativeText = message
+    alert.alertStyle = .informational
     alert.addButton(withTitle: "OK")
     alert.runModal()
   }

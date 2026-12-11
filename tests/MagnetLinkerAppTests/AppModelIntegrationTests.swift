@@ -106,10 +106,81 @@ final class AppModelIntegrationTests: XCTestCase {
     XCTAssertTrue(model.connectionTestMessage.contains("host and port"))
   }
 
+  func testNetworkFailureOffersRetryAndRetrySubmitsTheSameMagnet() async throws {
+    StubURLProtocol.networkError = URLError(.cannotConnectToHost)
+    StubURLProtocol.handler = { request in
+      if request.url?.path.hasSuffix("/auth/login") == true {
+        return (200, Data("Ok.".utf8))
+      }
+      if request.url?.path.hasSuffix("/torrents/info") == true {
+        return (200, Data("[]".utf8))
+      }
+      return (200, Data("Ok.".utf8))
+    }
+    defer {
+      StubURLProtocol.networkError = nil
+      StubURLProtocol.handler = nil
+    }
+
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = makeModel(settingsStore: store, client: makeClient())
+    model.update(\.qbittorrentURL, to: "http://localhost:8080")
+    let magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+
+    model.submitMagnet(magnet, kind: .movie)
+    await waitForSubmission(model)
+
+    XCTAssertTrue(model.canRetryLastSubmission)
+    XCTAssertTrue(model.status.contains("Retry Last Submission"))
+
+    StubURLProtocol.networkError = nil
+    model.retryLastSubmission()
+    await waitForSubmission(model)
+
+    XCTAssertFalse(model.canRetryLastSubmission)
+    XCTAssertEqual(model.status, "Torrent sent to qBittorrent")
+  }
+
+  func testDuplicateSubmissionIsReportedByAppModel() async throws {
+    StubURLProtocol.handler = { request in
+      if request.url?.path.hasSuffix("/auth/login") == true {
+        return (200, Data("Ok.".utf8))
+      }
+      if request.url?.path.hasSuffix("/torrents/info") == true {
+        return (200, Data(#"[{"name":"Existing Film"}]"#.utf8))
+      }
+      XCTFail("An existing torrent should not be submitted again")
+      return (200, Data("Ok.".utf8))
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var presentedInformation: String?
+    let model = makeModel(
+      settingsStore: store,
+      client: makeClient(),
+      informationPresenter: { presentedInformation = $0 }
+    )
+    model.update(\.qbittorrentURL, to: "http://localhost:8080")
+
+    model.submitMagnet(
+      "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+      kind: .movie
+    )
+    await waitForSubmission(model)
+
+    XCTAssertEqual(model.status, "Already in qBittorrent: Existing Film")
+    XCTAssertEqual(presentedInformation, "Already in qBittorrent: Existing Film")
+    XCTAssertFalse(model.canRetryLastSubmission)
+  }
+
   private func makeModel(
     settingsStore: SettingsStore,
     client: QBittorrentClient = QBittorrentClient(),
-    loginLaunchManager: TestLoginLaunchManager? = nil
+    loginLaunchManager: TestLoginLaunchManager? = nil,
+    informationPresenter: ((String) -> Void)? = nil
   ) -> AppModel {
     AppModel(
       settingsStore: settingsStore,
@@ -117,7 +188,10 @@ final class AppModelIntegrationTests: XCTestCase {
         credentials: Credentials(username: "user", password: "pass")
       ),
       client: client,
-      loginLaunchManager: loginLaunchManager ?? TestLoginLaunchManager()
+      loginLaunchManager: loginLaunchManager ?? TestLoginLaunchManager(),
+      errorPresenter: { _ in },
+      informationPresenter: informationPresenter ?? { _ in },
+      notificationSender: { _, completion in completion(nil) }
     )
   }
 
@@ -140,6 +214,14 @@ final class AppModelIntegrationTests: XCTestCase {
       try? await Task.sleep(for: .milliseconds(10))
     }
     XCTFail("Connection test did not finish")
+  }
+
+  private func waitForSubmission(_ model: AppModel) async {
+    for _ in 0..<200 {
+      if !model.isSubmitting { return }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    XCTFail("Torrent submission did not finish")
   }
 }
 

@@ -150,9 +150,11 @@ struct SettingsView: View {
       Section("qBittorrent Save Paths") {
         TextField("Series directory", text: binding(\.seriesDirectory))
         TextField("Movies directory", text: binding(\.moviesDirectory))
-        Text("These paths are interpreted by qBittorrent, not by this Mac.")
-          .font(.callout)
-          .foregroundStyle(.secondary)
+        Text(
+          "Paths are on the qBittorrent machine, which may be remote. MagnetLinker cannot inspect them in advance; if qBittorrent rejects an add, it will ask you to verify the path exists and is writable there."
+        )
+        .font(.callout)
+        .foregroundStyle(.secondary)
       }
     }
     .formStyle(.grouped)

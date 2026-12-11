@@ -9,10 +9,11 @@ struct MenuBarContentView: View {
   @State private var showTorrentPicker = false
 
   var body: some View {
-    if !model.status.isEmpty {
-      Text(model.status)
-        .lineLimit(2)
-      Divider()
+    if model.canRetryLastSubmission {
+      Button(model.isSubmitting ? "Retrying…" : "Retry Last Submission") {
+        model.retryLastSubmission()
+      }
+      .disabled(model.isSubmitting)
     }
     Button("Open qBittorrent") {
       model.openQBittorrent()

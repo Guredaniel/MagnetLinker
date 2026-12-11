@@ -12,6 +12,9 @@ MagnetLinker is a native macOS menu bar companion for [qBittorrent](https://www.
 - Choose movie or series download directories.
 - Remember content-type choices for a configurable period.
 - Send magnet links or `.torrent` files to qBittorrent.
+- Identify torrents already present in qBittorrent before adding them again.
+- Retry a submission after a qBittorrent network failure.
+- Explain qBittorrent save-path rejections using the configured path.
 - Configure clipboard monitoring, download paths, qBittorrent connection details, and saved site links.
 - Receive macOS notifications for app status updates.
 - Use a native macOS menu bar interface and SwiftUI settings window.
@@ -77,6 +80,8 @@ If the connection test fails, check that qBittorrent's Web UI is enabled and rea
 5. Choose whether clipboard monitoring is enabled and adjust the behavior to suit your workflow.
 
 Use the URL and paths appropriate to your qBittorrent setup; the defaults may not match your computer or network. Local HTTP connections are allowed for LAN servers. Use HTTPS for remote qBittorrent servers and secure the Web UI appropriately.
+
+MagnetLinker checks qBittorrent for an existing torrent before adding it and offers a retry after network failures. Save paths live on the qBittorrent machine; the Web API does not provide a safe way to inspect an arbitrary directory in advance, so qBittorrent validates the path when a torrent is submitted and MagnetLinker reports a rejection.
 
 ## Build
 

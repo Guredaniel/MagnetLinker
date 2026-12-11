@@ -1,6 +1,8 @@
+import CryptoKit
 import Foundation
-import MagnetLinkerCore
 import XCTest
+
+@testable import MagnetLinkerCore
 
 final class QBittorrentClientTests: XCTestCase {
   func testAddsMagnetWithConfiguredMovieSavePath() async throws {
@@ -15,7 +17,7 @@ final class QBittorrentClientTests: XCTestCase {
     let client = makeClient()
     var settings = AppSettings()
     settings.moviesDirectory = "/movies"
-    try await client.addMagnet(
+    let result = try await client.addMagnet(
       "magnet:?xt=urn:btih:abc123&dn=Film",
       url: "http://localhost:8080/",
       credentials: Credentials(username: "user", password: "p@ss"),
@@ -23,6 +25,7 @@ final class QBittorrentClientTests: XCTestCase {
       kind: .movie
     )
 
+    XCTAssertEqual(result, .added)
     let addRequest = try XCTUnwrap(
       requests.first { $0.url?.path.hasSuffix("/torrents/add") == true })
     let body = String(decoding: try XCTUnwrap(requestBody(of: addRequest)), as: UTF8.self)
@@ -45,7 +48,7 @@ final class QBittorrentClientTests: XCTestCase {
     defer { StubURLProtocol.handler = nil }
 
     do {
-      try await makeClient().addMagnet(
+      _ = try await makeClient().addMagnet(
         "magnet:?xt=urn:btih:abc",
         url: "http://localhost:8080",
         credentials: Credentials(username: "user", password: "bad"),
@@ -113,7 +116,7 @@ final class QBittorrentClientTests: XCTestCase {
     defer { StubURLProtocol.handler = nil }
 
     do {
-      try await makeClient().addMagnet(
+      _ = try await makeClient().addMagnet(
         "magnet:?xt=urn:btih:abc",
         url: "http://localhost:8080",
         credentials: nil,
@@ -139,7 +142,7 @@ final class QBittorrentClientTests: XCTestCase {
 
     var settings = AppSettings()
     settings.seriesDirectory = "/series"
-    try await makeClient().addMagnet(
+    _ = try await makeClient().addMagnet(
       "magnet:?xt=urn:btih:abc",
       url: "http://localhost:8080",
       credentials: Credentials(username: "user", password: "pass"),
@@ -169,7 +172,7 @@ final class QBittorrentClientTests: XCTestCase {
     }
     defer { StubURLProtocol.handler = nil }
 
-    try await makeClient().addTorrentFile(
+    _ = try await makeClient().addTorrentFile(
       at: torrentURL,
       url: "http://localhost:8080",
       credentials: Credentials(username: "user", password: "pass"),
@@ -186,6 +189,130 @@ final class QBittorrentClientTests: XCTestCase {
     XCTAssertTrue(body.contains("name=\"savepath\""))
     XCTAssertTrue(body.contains("/movies"))
     XCTAssertTrue(body.contains("torrent-bytes"))
+  }
+
+  func testReportsExistingMagnetWithoutSendingItAgain() async throws {
+    var addWasSent = false
+    StubURLProtocol.handler = { request in
+      if request.url?.path.hasSuffix("/auth/login") == true {
+        return (200, Data("Ok.".utf8))
+      }
+      if request.url?.path.hasSuffix("/torrents/info") == true {
+        return (200, Data(#"[{"name":"Already Added"}]"#.utf8))
+      }
+      addWasSent = true
+      return (200, Data("Ok.".utf8))
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    let result = try await makeClient().addMagnet(
+      "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+      url: "http://localhost:8080",
+      credentials: Credentials(username: "user", password: "pass"),
+      settings: AppSettings(),
+      kind: .movie
+    )
+
+    XCTAssertEqual(result, .alreadyExists(name: "Already Added"))
+    XCTAssertFalse(addWasSent)
+  }
+
+  func testDetectsDuplicateTorrentFileFromMetainfoHash() async throws {
+    let torrentData = Data("d4:infod4:name4:Testee".utf8)
+    let infoHash = try XCTUnwrap(QBittorrentClient.TorrentInfoHash.fromTorrentFile(torrentData))
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let torrentURL = directory.appendingPathComponent("sample.torrent")
+    try torrentData.write(to: torrentURL)
+
+    var addWasSent = false
+    StubURLProtocol.handler = { request in
+      if request.url?.path.hasSuffix("/auth/login") == true {
+        return (200, Data("Ok.".utf8))
+      }
+      if request.url?.path.hasSuffix("/torrents/info") == true {
+        let queryHash = request.url.flatMap {
+          URLComponents(url: $0, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "hashes" })?.value
+        }
+        XCTAssertEqual(queryHash, infoHash)
+        return (200, Data(#"[{"name":"Already Added"}]"#.utf8))
+      }
+      addWasSent = true
+      return (200, Data("Ok.".utf8))
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    let result = try await makeClient().addTorrentFile(
+      at: torrentURL,
+      url: "http://localhost:8080",
+      credentials: Credentials(username: "user", password: "pass"),
+      settings: AppSettings(),
+      kind: .movie
+    )
+
+    XCTAssertEqual(result, .alreadyExists(name: "Already Added"))
+    XCTAssertFalse(addWasSent)
+  }
+
+  func testReportsRejectedSavePathFromQBittorrent() async {
+    StubURLProtocol.handler = { request in
+      if request.url?.path.hasSuffix("/auth/login") == true {
+        return (200, Data("Ok.".utf8))
+      }
+      if request.url?.path.hasSuffix("/torrents/info") == true {
+        return (200, Data("[]".utf8))
+      }
+      return (200, Data("Fails.".utf8))
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    var settings = AppSettings()
+    settings.moviesDirectory = "/remote/movies"
+    do {
+      _ = try await makeClient().addMagnet(
+        "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+        url: "http://localhost:8080",
+        credentials: Credentials(username: "user", password: "pass"),
+        settings: settings,
+        kind: .movie
+      )
+      XCTFail("Expected qBittorrent to reject the configured path")
+    } catch let error as QBittorrentError {
+      XCTAssertEqual(error, .torrentRejected(savePath: "/remote/movies"))
+      XCTAssertTrue(error.localizedDescription.contains("qBittorrent machine"))
+      XCTAssertTrue(error.localizedDescription.contains("/remote/movies"))
+    } catch {
+      XCTFail("Unexpected error: \(error)")
+    }
+  }
+
+  func testParsesHexAndBase32MagnetHashes() {
+    XCTAssertEqual(
+      QBittorrentClient.TorrentInfoHash.fromMagnet(
+        "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"),
+      "0123456789abcdef0123456789abcdef01234567"
+    )
+    XCTAssertEqual(
+      QBittorrentClient.TorrentInfoHash.fromMagnet(
+        "magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
+      String(repeating: "0", count: 40)
+    )
+  }
+
+  func testHashesV2TorrentMetainfoWithSHA256() throws {
+    let infoDictionary = Data("d12:meta versioni2e4:name4:Teste".utf8)
+    let metainfo = Data("d4:info".utf8) + infoDictionary + Data("e".utf8)
+    let expectedHash = SHA256.hash(data: infoDictionary)
+      .map { String(format: "%02x", $0) }
+      .joined()
+
+    XCTAssertEqual(
+      QBittorrentClient.TorrentInfoHash.fromTorrentFile(metainfo),
+      expectedHash
+    )
   }
 
   private func makeClient() -> QBittorrentClient {
