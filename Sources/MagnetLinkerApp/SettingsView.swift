@@ -156,6 +156,15 @@ struct SettingsView: View {
         .font(.callout)
         .foregroundStyle(.secondary)
       }
+      Section("qBittorrent Categories") {
+        TextField("Movie category", text: binding(\.moviesCategory))
+        TextField("Series category", text: binding(\.seriesCategory))
+        Text(
+          "Categories are sent to qBittorrent and should match the categories configured in Radarr and Sonarr. Leave a field empty to disable its category."
+        )
+        .font(.callout)
+        .foregroundStyle(.secondary)
+      }
     }
     .formStyle(.grouped)
     .navigationTitle("Directories")

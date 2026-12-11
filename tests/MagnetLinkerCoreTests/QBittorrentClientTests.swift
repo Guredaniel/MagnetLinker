@@ -31,6 +31,7 @@ final class QBittorrentClientTests: XCTestCase {
     let body = String(decoding: try XCTUnwrap(requestBody(of: addRequest)), as: UTF8.self)
     XCTAssertEqual(addRequest.httpMethod, "POST")
     XCTAssertTrue(body.contains("savepath=%2Fmovies"))
+    XCTAssertTrue(body.contains("category=radarr"))
     XCTAssertTrue(body.contains("urls=magnet%3A%3Fxt%3Durn%3Abtih%3Aabc123%26dn%3DFilm"))
     let login = try XCTUnwrap(requests.first { $0.url?.path.hasSuffix("/auth/login") == true })
     XCTAssertEqual(
@@ -154,6 +155,38 @@ final class QBittorrentClientTests: XCTestCase {
       requests.first { $0.url?.path.hasSuffix("/torrents/add") == true })
     let body = String(decoding: try XCTUnwrap(requestBody(of: addRequest)), as: UTF8.self)
     XCTAssertTrue(body.contains("savepath=%2Fseries"))
+    XCTAssertTrue(body.contains("category=tv-sonarr"))
+  }
+
+  func testUsesCustomCategoriesFromSettings() async throws {
+    var requests: [URLRequest] = []
+    StubURLProtocol.handler = { request in
+      requests.append(request)
+      return (200, Data("Ok.".utf8))
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    var settings = AppSettings()
+    settings.moviesCategory = "films-custom"
+    settings.seriesCategory = "shows-custom"
+    let client = makeClient()
+    for kind in [ContentKind.movie, .series] {
+      _ = try await client.addMagnet(
+        "magnet:?xt=urn:btih:abc",
+        url: "http://localhost:8080",
+        credentials: Credentials(username: "user", password: "pass"),
+        settings: settings,
+        kind: kind
+      )
+    }
+
+    let addBodies =
+      try requests
+      .filter { $0.url?.path.hasSuffix("/torrents/add") == true }
+      .map { String(decoding: try XCTUnwrap(requestBody(of: $0)), as: UTF8.self) }
+    XCTAssertEqual(addBodies.count, 2)
+    XCTAssertTrue(addBodies[0].contains("category=films-custom"))
+    XCTAssertTrue(addBodies[1].contains("category=shows-custom"))
   }
 
   func testAddsTorrentFileAsMultipartFormData() async throws {
@@ -187,6 +220,8 @@ final class QBittorrentClientTests: XCTestCase {
         == true)
     XCTAssertTrue(body.contains("name=\"torrents\"; filename=\"sample.torrent\""))
     XCTAssertTrue(body.contains("name=\"savepath\""))
+    XCTAssertTrue(body.contains("name=\"category\""))
+    XCTAssertTrue(body.contains("\r\n\r\nradarr\r\n"))
     XCTAssertTrue(body.contains("/movies"))
     XCTAssertTrue(body.contains("torrent-bytes"))
   }

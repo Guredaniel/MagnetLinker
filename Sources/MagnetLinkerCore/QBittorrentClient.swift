@@ -106,6 +106,10 @@ public actor QBittorrentClient {
     }
 
     var fields = ["urls": magnet]
+    let category = category(settings: settings, kind: kind)
+    if let category {
+      fields["category"] = category
+    }
     let path = savePath(settings: settings, kind: kind)
     if let path {
       fields["savepath"] = path
@@ -150,6 +154,11 @@ public actor QBittorrentClient {
     let boundary = "MagnetLinker-\(UUID().uuidString)"
     var body = Data()
     let path = savePath(settings: settings, kind: kind)
+    if let category = category(settings: settings, kind: kind) {
+      body.append("--\(boundary)\r\n".data(using: .utf8)!)
+      body.append("Content-Disposition: form-data; name=\"category\"\r\n\r\n".data(using: .utf8)!)
+      body.append("\(category)\r\n".data(using: .utf8)!)
+    }
     if let path {
       body.append("--\(boundary)\r\n".data(using: .utf8)!)
       body.append("Content-Disposition: form-data; name=\"savepath\"\r\n\r\n".data(using: .utf8)!)
@@ -443,6 +452,18 @@ public actor QBittorrentClient {
       path = settings.seriesDirectory
     }
     return path.isEmpty ? nil : path
+  }
+
+  private func category(settings: AppSettings, kind: ContentKind) -> String? {
+    let category: String
+    switch kind {
+    case .movie:
+      category = settings.moviesCategory
+    case .series:
+      category = settings.seriesCategory
+    }
+    let trimmed = category.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
   }
 
   private func formEncoded(_ values: [String: String]) -> Data {

@@ -15,6 +15,7 @@ MagnetLinker is a native macOS menu bar companion for [qBittorrent](https://www.
 - Identify torrents already present in qBittorrent before adding them again.
 - Retry a submission after a qBittorrent network failure.
 - Explain qBittorrent save-path rejections using the configured path.
+- Assign the `radarr` category to movies and `tv-sonarr` to series for Arr import workflows.
 - Configure clipboard monitoring, download paths, qBittorrent connection details, and saved site links.
 - Receive macOS notifications for app status updates.
 - Use a native macOS menu bar interface and SwiftUI settings window.
@@ -78,6 +79,7 @@ If the connection test fails, check that qBittorrent's Web UI is enabled and rea
 3. Enter the qBittorrent Web UI URL and movie and series save paths.
 4. Enter your qBittorrent credentials, then use **Test Connection** to verify the connection.
 5. Choose whether clipboard monitoring is enabled and adjust the behavior to suit your workflow.
+6. In Settings > Directories, set the movie and series categories (defaults: `radarr` and `tv-sonarr`). Create matching categories in qBittorrent if needed, configure Radarr's qBittorrent download client to use the movie category and Sonarr's to use the series category, and align their category save paths with MagnetLinker's movie and series directories.
 
 Use the URL and paths appropriate to your qBittorrent setup; the defaults may not match your computer or network. Local HTTP connections are allowed for LAN servers. Use HTTPS for remote qBittorrent servers and secure the Web UI appropriately.
 

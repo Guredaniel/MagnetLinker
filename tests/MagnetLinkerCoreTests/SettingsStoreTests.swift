@@ -31,6 +31,8 @@ final class SettingsStoreTests: XCTestCase {
     XCTAssertTrue(settings.indefiniteSelection)
     XCTAssertEqual(settings.qbittorrentURL, "https://torrent.example/")
     XCTAssertEqual(settings.seriesDirectory, "/media/tv")
+    XCTAssertEqual(settings.moviesCategory, "radarr")
+    XCTAssertEqual(settings.seriesCategory, "tv-sonarr")
     XCTAssertEqual(settings.savedSites.map(\.name), ["Example"])
     XCTAssertEqual(settings.savedSites.map(\.url), ["https://example.test"])
     XCTAssertEqual(settings.savedServers.map(\.name), ["NAS"])
@@ -58,6 +60,8 @@ final class SettingsStoreTests: XCTestCase {
     settings.appearance = .dark
     settings.monitorClipboardEnabled = false
     settings.moviesDirectory = "/downloads/films"
+    settings.moviesCategory = "feature-films"
+    settings.seriesCategory = "television"
     try SettingsStore(fileURL: file).save(settings)
 
     let saved = try XCTUnwrap(
@@ -67,6 +71,8 @@ final class SettingsStoreTests: XCTestCase {
     XCTAssertEqual(saved["appearance"] as? String, "dark")
     XCTAssertEqual(saved["monitor_clipboard_enabled"] as? Bool, false)
     XCTAssertEqual(saved["movies_directory"] as? String, "/downloads/films")
+    XCTAssertEqual(saved["movies_category"] as? String, "feature-films")
+    XCTAssertEqual(saved["series_category"] as? String, "television")
     XCTAssertNil(saved["alt_movies_directory"])
     XCTAssertNil(saved["alt_series_directory"])
     XCTAssertNil(saved["alternative_directories_enabled"])

@@ -46,6 +46,8 @@ public struct AppSettings: Equatable, Sendable {
   public var qbittorrentURL = "http://localhost:8080/"
   public var seriesDirectory = "/tv"
   public var moviesDirectory = "/movies"
+  public var moviesCategory = "radarr"
+  public var seriesCategory = "tv-sonarr"
   public var savedSites = [
     SavedShortcut(name: "nyaa.si", url: "https://nyaa.si"),
     SavedShortcut(name: "ext.to", url: "https://ext.to"),
@@ -79,6 +81,8 @@ public struct AppSettings: Equatable, Sendable {
     qbittorrentURL = values["qbittorrent_url"] as? String ?? qbittorrentURL
     seriesDirectory = values["series_directory"] as? String ?? seriesDirectory
     moviesDirectory = values["movies_directory"] as? String ?? moviesDirectory
+    moviesCategory = values["movies_category"] as? String ?? moviesCategory
+    seriesCategory = values["series_category"] as? String ?? seriesCategory
     savedSites = Self.shortcuts(values["saved_sites"]) ?? savedSites
     savedServers = Self.shortcuts(values["saved_server_sites"]) ?? savedServers
   }
@@ -94,6 +98,8 @@ public struct AppSettings: Equatable, Sendable {
       "qbittorrent_url": qbittorrentURL,
       "series_directory": seriesDirectory,
       "movies_directory": moviesDirectory,
+      "movies_category": moviesCategory,
+      "series_category": seriesCategory,
       "saved_sites": savedSites.map { ["name": $0.name, "url": $0.url] },
       "saved_server_sites": savedServers.map { ["name": $0.name, "url": $0.url] },
     ]
