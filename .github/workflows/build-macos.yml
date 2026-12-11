@@ -16,7 +16,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Lint Swift sources
         run: swift format lint --strict --recursive Sources tests Package.swift
@@ -31,7 +31,7 @@ jobs:
         run: hdiutil create -volname MagnetLinker -srcfolder dist/MagnetLinker.app -ov -format UDZO dist/MagnetLinker.dmg
 
       - name: Upload MagnetLinker
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: MagnetLinker-macOS
           path: |
