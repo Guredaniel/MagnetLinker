@@ -3,7 +3,7 @@
 
 import sys
 import unittest
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import ANY, Mock, patch, MagicMock
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -165,7 +165,7 @@ class TestSettingsValidation(unittest.TestCase):
         invalid_url = "not-a-url"
         self.assertFalse(invalid_url.startswith("http://") or invalid_url.startswith("https://"))
         print("✓ Invalid URL detection works")
-    
+
     def test_cache_duration_validation(self):
         """Test cache duration must be numeric."""
         valid_duration = "30"
@@ -524,6 +524,78 @@ class TestQBittorrentConnection(unittest.TestCase):
         """Test connection test method exists."""
         self.assertTrue(hasattr(self.gui.api_client, 'test_connection'))
         print("✓ Connection test method exists")
+
+
+class TestMacOSNotifications(unittest.TestCase):
+    @patch("magnetlinker.MacOSGUIManager.HAS_USER_NOTIFICATIONS", True)
+    @patch("magnetlinker.MacOSGUIManager.UNMutableNotificationContent")
+    @patch("magnetlinker.MacOSGUIManager.UNNotificationRequest")
+    @patch("magnetlinker.MacOSGUIManager.UNUserNotificationCenter")
+    def test_notification_uses_macos_notification_center(
+        self, notification_center, notification_request, notification_content
+    ):
+        manager = object.__new__(MacOSGUIManager)
+        manager._notifications_authorized = True
+        content = notification_content.alloc.return_value.init.return_value
+        request = notification_request.requestWithIdentifier_content_trigger_.return_value
+        center = notification_center.currentNotificationCenter.return_value
+
+        manager._show_notification("Saved", "Settings were saved.")
+
+        content.setTitle_.assert_called_once_with("Saved")
+        content.setBody_.assert_called_once_with("Settings were saved.")
+        notification_request.requestWithIdentifier_content_trigger_.assert_called_once()
+        center.addNotificationRequest_withCompletionHandler_.assert_called_once_with(
+            request, ANY
+        )
+
+    @patch("magnetlinker.MacOSGUIManager.HAS_USER_NOTIFICATIONS", True)
+    @patch("magnetlinker.MacOSGUIManager.UNMutableNotificationContent")
+    @patch("magnetlinker.MacOSGUIManager.UNUserNotificationCenter")
+    def test_denied_permission_skips_notification_scheduling(
+        self, notification_center, notification_content
+    ):
+        from UserNotifications import UNAuthorizationStatusDenied
+
+        manager = object.__new__(MacOSGUIManager)
+        manager._notifications_authorized = False
+        center = notification_center.currentNotificationCenter.return_value
+        settings = Mock()
+        settings.authorizationStatus.return_value = UNAuthorizationStatusDenied
+        center.getNotificationSettingsWithCompletionHandler_.side_effect = (
+            lambda callback: callback(settings)
+        )
+
+        manager._setup_notifications()
+        manager._show_notification("Saved", "Settings were saved.")
+
+        center.requestAuthorizationWithOptions_completionHandler_.assert_not_called()
+        center.addNotificationRequest_withCompletionHandler_.assert_not_called()
+        notification_content.alloc.assert_not_called()
+
+    @patch("magnetlinker.MacOSGUIManager.HAS_USER_NOTIFICATIONS", True)
+    @patch("magnetlinker.MacOSGUIManager.UNUserNotificationCenter")
+    def test_requests_permission_only_when_status_is_undetermined(
+        self, notification_center
+    ):
+        from UserNotifications import UNAuthorizationStatusNotDetermined
+
+        manager = object.__new__(MacOSGUIManager)
+        manager._notifications_authorized = False
+        center = notification_center.currentNotificationCenter.return_value
+        settings = Mock()
+        settings.authorizationStatus.return_value = UNAuthorizationStatusNotDetermined
+        center.getNotificationSettingsWithCompletionHandler_.side_effect = (
+            lambda callback: callback(settings)
+        )
+        center.requestAuthorizationWithOptions_completionHandler_.side_effect = (
+            lambda options, callback: callback(True, None)
+        )
+
+        manager._setup_notifications()
+
+        center.requestAuthorizationWithOptions_completionHandler_.assert_called_once()
+        self.assertTrue(manager._notifications_authorized)
 
 
 def run_all_tests():

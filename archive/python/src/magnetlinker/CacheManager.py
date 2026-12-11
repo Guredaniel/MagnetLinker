@@ -6,20 +6,22 @@ import json
 import logging
 from typing import Any, Optional
 from pathlib import Path
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 
 logger = logging.getLogger(__name__)
 
 
 class CacheManager:
-    """Manages application cache, settings, and encrypted credentials."""
+    """Manage application settings and platform-specific credential storage."""
 
     CACHE_VERSION: str = "1.0"  # Increment this when cache format changes
     
     def __init__(self) -> None:
-        """Initialize the cache manager and load encryption key."""
+        """Initialize the cache manager and its platform-specific credential state."""
         self.check_cache_version()
-        self.key: bytes = self.load_or_generate_key()
+        self.key: bytes = (
+            b"" if sys.platform == "darwin" else self.load_or_generate_key()
+        )
 
     def check_cache_version(self) -> None:
         """Check cache version and update if necessary. Cache is always preserved."""
@@ -75,12 +77,17 @@ class CacheManager:
         return cache_dir
 
     def save_credentials(self, username: str, password: str) -> None:
-        """Save encrypted qBittorrent credentials.
+        """Save qBittorrent credentials using the platform's secure storage.
         
         Args:
             username: The qBittorrent username.
             password: The qBittorrent password.
         """
+        if sys.platform == "darwin":
+            self._save_credentials_to_keychain(username, password)
+            self._remove_legacy_credentials()
+            return
+
         try:
             self.key = self.load_or_generate_key()
             cipher_suite = Fernet(self.key)
@@ -101,19 +108,122 @@ class CacheManager:
         Returns:
             tuple: (username, password) or (None, None) if credentials don't exist.
         """
+        if sys.platform == "darwin":
+            credentials = self._load_credentials_from_keychain()
+            if credentials is not None:
+                return credentials
+
+            credentials = self._load_legacy_credentials()
+            if credentials is not None:
+                self._save_credentials_to_keychain(*credentials)
+                self._remove_legacy_credentials()
+            return credentials
+
+        return self._load_legacy_credentials()
+
+    def _load_legacy_credentials(self) -> tuple[Optional[str], Optional[str]]:
         credentials_path = self.get_cache_directory() / "qbittorrent_credentials.json"
         if not credentials_path.exists():
             return None, None
         
         try:
+            if not self.key:
+                self.key = self.load_or_generate_key()
             credentials = json.loads(credentials_path.read_text())
             cipher_suite = Fernet(self.key)
             username = cipher_suite.decrypt(credentials["username"].encode()).decode()
             password = cipher_suite.decrypt(credentials["password"].encode()).decode()
             return username, password
-        except (json.JSONDecodeError, ValueError, OSError) as e:
+        except (json.JSONDecodeError, KeyError, InvalidToken, ValueError, OSError) as e:
             logger.exception(f"Failed to load credentials: {e}")
             return None, None
+
+    @staticmethod
+    def _keychain_query() -> dict[str, Any]:
+        import Security
+
+        return {
+            Security.kSecClass: Security.kSecClassGenericPassword,
+            Security.kSecAttrService: "com.magnetlinker.app",
+            Security.kSecAttrAccount: "qBittorrent",
+        }
+
+    def _save_credentials_to_keychain(self, username: str, password: str) -> None:
+        import Security
+        from Foundation import NSData
+
+        payload = json.dumps(
+            {"username": username, "password": password}, ensure_ascii=False
+        ).encode("utf-8")
+        value = NSData.dataWithBytes_length_(payload, len(payload))
+        query = self._keychain_query()
+        status = Security.SecItemUpdate(query, {Security.kSecValueData: value})
+        if status == Security.errSecItemNotFound:
+            add_query = dict(query)
+            add_query[Security.kSecValueData] = value
+            status = Security.SecItemAdd(add_query, None)
+        if status != Security.errSecSuccess:
+            raise RuntimeError(
+                f"Could not save credentials to macOS Keychain ({status})"
+            )
+
+    def _load_credentials_from_keychain(
+        self,
+    ) -> Optional[tuple[Optional[str], Optional[str]]]:
+        import Security
+
+        query = self._keychain_query()
+        query[Security.kSecReturnData] = True
+        query[Security.kSecMatchLimit] = Security.kSecMatchLimitOne
+        status, value = Security.SecItemCopyMatching(query, None)
+        if status == Security.errSecItemNotFound:
+            return None
+        if status != Security.errSecSuccess:
+            raise RuntimeError(
+                f"Could not read credentials from macOS Keychain ({status})"
+            )
+
+        try:
+            credentials = json.loads(bytes(value).decode("utf-8"))
+            username = credentials["username"]
+            password = credentials["password"]
+            if not isinstance(username, str) or not isinstance(password, str):
+                raise ValueError("Invalid credential values")
+            return username, password
+        except (
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+            KeyError,
+            TypeError,
+            ValueError,
+        ) as e:
+            raise RuntimeError("Stored macOS Keychain credentials are invalid") from e
+
+    def _delete_credentials_from_keychain(self) -> bool:
+        import Security
+
+        status = Security.SecItemDelete(self._keychain_query())
+        if status == Security.errSecItemNotFound:
+            return False
+        if status != Security.errSecSuccess:
+            raise RuntimeError(
+                f"Could not delete credentials from macOS Keychain ({status})"
+            )
+        return True
+
+    def _remove_legacy_credentials(self) -> bool:
+        files_deleted = False
+        for name in ("qbittorrent_credentials.json", "key.key"):
+            path = self.get_cache_directory() / name
+            if path.exists():
+                try:
+                    path.unlink()
+                    files_deleted = True
+                except OSError as e:
+                    logger.exception(
+                        "Failed to delete legacy credential file %s: %s", name, e
+                    )
+        return files_deleted
 
     def delete_login_cache(self) -> bool:
         """Delete the qBittorrent credentials and key cache.
@@ -121,6 +231,11 @@ class CacheManager:
         Returns:
             bool: True if any files were deleted, False otherwise.
         """
+        if sys.platform == "darwin":
+            keychain_deleted = self._delete_credentials_from_keychain()
+            legacy_deleted = self._remove_legacy_credentials()
+            return keychain_deleted or legacy_deleted
+
         credentials_path = self.get_cache_directory() / "qbittorrent_credentials.json"
         key_path = self.get_cache_directory() / "key.key"
         files_deleted = False
@@ -136,11 +251,17 @@ class CacheManager:
         return files_deleted
     
     def credentials_exist(self) -> bool:
-        """Check if qBittorrent credentials exist.
+        """Check if qBittorrent credentials exist in secure storage.
         
         Returns:
             bool: True if credentials file exists, False otherwise.
         """
+        if sys.platform == "darwin":
+            return (
+                self._load_credentials_from_keychain() is not None
+                or (self.get_cache_directory() / "qbittorrent_credentials.json").exists()
+            )
+
         credentials_path = self.get_cache_directory() / "qbittorrent_credentials.json"
         return credentials_path.exists()
 
@@ -226,11 +347,11 @@ class CacheManager:
             list: List of server dictionaries with 'name' and 'url' keys.
         """
         default_servers = [
-            {"name": "OpenMediaVault", "url": "http://192.168.1.152"},
-            {"name": "Prowlarr", "url": "http://192.168.1.152:9696"},
-            {"name": "Sonarr", "url": "http://192.168.1.152:8989"},
-            {"name": "Radarr", "url": "http://192.168.1.152:7878"},
-            {"name": "Bazarr", "url": "http://192.168.1.152:6767"},
+            {"name": "OpenMediaVault", "url": "http://localhost"},
+            {"name": "Prowlarr", "url": "http://localhost:9696"},
+            {"name": "Sonarr", "url": "http://localhost:8989"},
+            {"name": "Radarr", "url": "http://localhost:7878"},
+            {"name": "Bazarr", "url": "http://localhost:6767"},
         ]
         return self.load_setting("saved_server_sites", default_servers)
 

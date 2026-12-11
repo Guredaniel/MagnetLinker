@@ -2,27 +2,62 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP_PATH="$PROJECT_ROOT/dist/MagnetLinker.app"
+CONTENTS_PATH="$APP_PATH/Contents"
 
-# Activate virtualenv if present
-if [ -f "$PROJECT_ROOT/.venv/bin/activate" ]; then
-  # shellcheck disable=SC1091
-  source "$PROJECT_ROOT/.venv/bin/activate"
-fi
+swift build --package-path "$PROJECT_ROOT" --triple arm64-apple-macosx27.0 \
+  --configuration release --product MagnetLinker --build-path "$PROJECT_ROOT/.build/arm64"
 
-# Use venv Python only; fail loudly if missing
-if [ -x "$PROJECT_ROOT/.venv/bin/python" ]; then
-  PYTHON="$PROJECT_ROOT/.venv/bin/python"
-else
-  echo "Error: .venv/bin/python not found. Please create/activate the virtualenv." >&2
-  exit 1
-fi
+mkdir -p "$CONTENTS_PATH/MacOS" "$CONTENTS_PATH/Resources"
+cp "$PROJECT_ROOT/.build/arm64/out/Products/Release/MagnetLinker" \
+  "$CONTENTS_PATH/MacOS/MagnetLinker"
+cp "$PROJECT_ROOT/Resources/icon.icns" "$CONTENTS_PATH/Resources/AppIcon.icns"
+cp "$PROJECT_ROOT/Resources/icon.png" "$CONTENTS_PATH/Resources/icon.png"
+chmod 755 "$CONTENTS_PATH/MacOS/MagnetLinker"
 
-cd "$PROJECT_ROOT"
+cat > "$CONTENTS_PATH/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>MagnetLinker</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.magnetlinker.app</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>MagnetLinker</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.4.0</string>
+    <key>CFBundleVersion</key>
+    <string>2</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>27.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>MagnetLinker connects to your configured qBittorrent server.</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+</dict>
+</plist>
+PLIST
 
-echo "Installing macOS requirements..."
-"$PYTHON" -m pip install -r requirements-macos.txt
-
-echo "Building MagnetLinker app..."
-"$PYTHON" -m PyInstaller --noconfirm --clean --distpath dist --workpath build src/magnetlinker/MagnetLinker.spec
-
-echo "Build finished. .app should be in the 'dist' directory."
+plutil -lint "$CONTENTS_PATH/Info.plist"
+codesign --force --deep --sign - --identifier com.magnetlinker.app "$APP_PATH"
+codesign --verify --deep --strict "$APP_PATH"
+echo "Built $APP_PATH"

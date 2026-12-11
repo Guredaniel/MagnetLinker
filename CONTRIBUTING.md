@@ -10,39 +10,29 @@ Thanks for helping improve MagnetLinker.
 
 ## Development setup
 
-Use Python 3.12 or newer and create a virtual environment in the repository root.
-
-### Windows
-
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
-
-### macOS
-
-```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements-macos.txt
-```
+The active app targets macOS 27 or newer on Apple silicon and uses Swift 6.4 or newer.
 
 ## Tests
 
-On macOS, install the test dependencies and run the suite from the repository root:
+Run the Swift tests and formatter from the repository root:
 
 ```bash
-python -m pip install -e ".[test,macos]"
-python -m pytest -q
+swift test
+swift format lint --strict --recursive Sources tests Package.swift
 ```
 
-Some tests cover macOS-specific UI behavior. Please mention your operating system and the test command you ran in your pull request.
+To build the app bundle locally:
+
+```bash
+bash scripts/build_macos_app.sh
+```
 
 ## Project layout
 
-- Application code and packaged icons: `src/magnetlinker/`
-- Automated tests: `tests/`
+- Application code: `Sources/`
+- App artwork: `Resources/`
+- Swift tests: `tests/`
+- Archived Python implementation: `archive/python/`
 - Project documentation: `docs/`
 - Build scripts: `scripts/`
 

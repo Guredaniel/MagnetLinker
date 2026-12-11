@@ -23,7 +23,7 @@ class APIClient:
         """
         self.cache_manager = cache_manager
         self.qbittorrent_url = self.cache_manager.load_setting(
-            "qbittorrent_url", "http://192.168.1.152:8080/"
+            "qbittorrent_url", "http://localhost:8080/"
         )
         self.series_directory = self.cache_manager.load_setting(
             "series_directory", "/tv"

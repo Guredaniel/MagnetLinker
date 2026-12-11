@@ -369,6 +369,7 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.build/
 build/
 dist/
 .pytest_cache/

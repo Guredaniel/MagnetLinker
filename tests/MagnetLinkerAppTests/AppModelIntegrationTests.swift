@@ -1,0 +1,202 @@
+import AppKit
+import Foundation
+import MagnetLinkerCore
+import XCTest
+
+@testable import MagnetLinkerAppModel
+
+@MainActor
+final class AppModelIntegrationTests: XCTestCase {
+  func testClipboardDetectorIgnoresUnchangedAndRepeatedMagnet() {
+    var detector = ClipboardMagnetDetector()
+    let magnet = "magnet:?xt=urn:btih:abc123"
+
+    XCTAssertNil(detector.detect(contents: "not a magnet", changeCount: 1))
+    XCTAssertEqual(detector.detect(contents: magnet, changeCount: 2), magnet)
+    XCTAssertNil(detector.detect(contents: magnet, changeCount: 2))
+    XCTAssertNil(detector.detect(contents: magnet, changeCount: 3))
+  }
+
+  func testDeniedClipboardAccessExplainsHowToAllowIt() {
+    let message = ClipboardAccessGuidance.message(for: .alwaysDeny)
+
+    XCTAssertEqual(message, ClipboardAccessGuidance.blockedMessage)
+    XCTAssertTrue(message?.contains("Privacy & Security > Pasteboard") == true)
+    XCTAssertNil(ClipboardAccessGuidance.message(for: .default))
+    XCTAssertNil(ClipboardAccessGuidance.message(for: .ask))
+    XCTAssertNil(ClipboardAccessGuidance.message(for: .alwaysAllow))
+  }
+
+  func testSettingsUpdatePersistsAndTogglesLoginItem() throws {
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let loginManager = TestLoginLaunchManager()
+    let model = makeModel(settingsStore: store, loginLaunchManager: loginManager)
+
+    model.update(\.moviesDirectory, to: "/media/movies")
+    model.update(\.autoLaunchEnabled, to: true)
+    model.update(\.autoLaunchEnabled, to: false)
+
+    let persisted = try store.load()
+    XCTAssertEqual(persisted.moviesDirectory, "/media/movies")
+    XCTAssertFalse(persisted.autoLaunchEnabled)
+    XCTAssertEqual(loginManager.removeLegacyLaunchAgentCount, 2)
+    XCTAssertEqual(loginManager.registerCount, 1)
+    XCTAssertEqual(loginManager.unregisterCount, 1)
+  }
+
+  func testConnectionFeedbackReportsSuccess() async throws {
+    StubURLProtocol.handler = { request in
+      if request.url?.path.hasSuffix("/auth/login") == true {
+        return (204, Data())
+      }
+      return (200, Data("5.0".utf8))
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = makeModel(settingsStore: store, client: makeClient())
+    model.update(\.qbittorrentURL, to: "http://localhost:8080")
+
+    model.testConnection()
+
+    XCTAssertTrue(model.isTestingConnection)
+    XCTAssertEqual(model.connectionTestMessage, "Testing connection…")
+    await waitForConnectionTest(model)
+
+    XCTAssertFalse(model.isTestingConnection)
+    XCTAssertTrue(model.connectionTestSucceeded == true)
+    XCTAssertEqual(model.connectionTestMessage, "Connected to qBittorrent")
+  }
+
+  func testConnectionFeedbackReportsLoginFailure() async throws {
+    StubURLProtocol.handler = { _ in
+      (200, Data("Fails.".utf8))
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = makeModel(settingsStore: store, client: makeClient())
+    model.update(\.qbittorrentURL, to: "http://localhost:8080")
+
+    model.testConnection()
+    await waitForConnectionTest(model)
+
+    XCTAssertFalse(model.isTestingConnection)
+    XCTAssertFalse(model.connectionTestSucceeded ?? true)
+    XCTAssertEqual(model.connectionTestMessage, "qBittorrent login failed: Fails.")
+  }
+
+  func testConnectionFeedbackExplainsNetworkFailure() async throws {
+    StubURLProtocol.networkError = URLError(.cannotConnectToHost)
+    defer { StubURLProtocol.networkError = nil }
+
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = makeModel(settingsStore: store, client: makeClient())
+    model.update(\.qbittorrentURL, to: "http://localhost:8080")
+
+    model.testConnection()
+    await waitForConnectionTest(model)
+
+    XCTAssertFalse(model.connectionTestSucceeded ?? true)
+    XCTAssertTrue(model.connectionTestMessage.contains("Verify qBittorrent is running"))
+    XCTAssertTrue(model.connectionTestMessage.contains("host and port"))
+  }
+
+  private func makeModel(
+    settingsStore: SettingsStore,
+    client: QBittorrentClient = QBittorrentClient(),
+    loginLaunchManager: TestLoginLaunchManager? = nil
+  ) -> AppModel {
+    AppModel(
+      settingsStore: settingsStore,
+      credentialStore: TestCredentialStore(
+        credentials: Credentials(username: "user", password: "pass")
+      ),
+      client: client,
+      loginLaunchManager: loginLaunchManager ?? TestLoginLaunchManager()
+    )
+  }
+
+  private func makeSettingsStore() throws -> (SettingsStore, URL) {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    return (SettingsStore(fileURL: directory.appendingPathComponent("settings.json")), directory)
+  }
+
+  private func makeClient() -> QBittorrentClient {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [StubURLProtocol.self]
+    return QBittorrentClient(session: URLSession(configuration: configuration))
+  }
+
+  private func waitForConnectionTest(_ model: AppModel) async {
+    for _ in 0..<200 {
+      if !model.isTestingConnection && model.connectionTestSucceeded != nil { return }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    XCTFail("Connection test did not finish")
+  }
+}
+
+private struct TestCredentialStore: CredentialStore {
+  let credentials: Credentials?
+
+  func load() throws -> Credentials? { credentials }
+  func save(_ credentials: Credentials) throws {}
+  func delete() throws {}
+}
+
+@MainActor
+private final class TestLoginLaunchManager: LoginLaunchManaging {
+  private(set) var removeLegacyLaunchAgentCount = 0
+  private(set) var registerCount = 0
+  private(set) var unregisterCount = 0
+
+  func removeLegacyLaunchAgent() throws {
+    removeLegacyLaunchAgentCount += 1
+  }
+
+  func register() throws {
+    registerCount += 1
+  }
+
+  func unregister() throws {
+    unregisterCount += 1
+  }
+}
+
+private final class StubURLProtocol: URLProtocol {
+  static var handler: ((URLRequest) -> (Int, Data))?
+  static var networkError: URLError?
+
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+  override func startLoading() {
+    if let error = Self.networkError {
+      client?.urlProtocol(self, didFailWithError: error)
+      return
+    }
+    guard let handler = Self.handler else {
+      XCTFail("Missing URL protocol handler")
+      return
+    }
+    let (statusCode, data) = handler(request)
+    let response = HTTPURLResponse(
+      url: request.url!,
+      statusCode: statusCode,
+      httpVersion: "HTTP/1.1",
+      headerFields: ["Content-Type": "text/plain"]
+    )!
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: data)
+    client?.urlProtocolDidFinishLoading(self)
+  }
+
+  override func stopLoading() {}
+}

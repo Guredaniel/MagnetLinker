@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import traceback
+import uuid
 import warnings
 import webbrowser
 from datetime import datetime, timedelta
@@ -84,7 +85,11 @@ try:
         UNMutableNotificationContent,
         UNNotificationRequest,
         UNAuthorizationOptionAlert,
-        UNAuthorizationOptionSound,
+        UNAuthorizationStatusAuthorized,
+        UNAuthorizationStatusDenied,
+        UNAuthorizationStatusEphemeral,
+        UNAuthorizationStatusNotDetermined,
+        UNAuthorizationStatusProvisional,
     )
 
     HAS_USER_NOTIFICATIONS = True
@@ -301,6 +306,7 @@ class MacOSGUIManager:
         # Settings UI state
         self._current_settings_section: str = "General"
         self._settings_fields: dict[str, Any] = {}
+        self._notifications_authorized = False
 
         # Create the rumps app
         self._create_menu_bar_app()
@@ -344,24 +350,56 @@ class MacOSGUIManager:
         return []
 
     def _setup_notifications(self) -> None:
-        """Request permission to show macOS banner notifications."""
+        """Check notification permission and request it only when undecided."""
         if HAS_USER_NOTIFICATIONS:
             try:
                 center = UNUserNotificationCenter.currentNotificationCenter()
-                options = UNAuthorizationOptionAlert | UNAuthorizationOptionSound
 
-                def auth_completion(granted: bool, error: Any) -> None:
-                    """Handle authorization response."""
-                    if not granted:
-                        logger.debug("Notification permission denied.")
-                    if error:
-                        logger.warning("Notification error: %s", error)
+                def settings_completion(settings: Any) -> None:
+                    status = settings.authorizationStatus()
+                    allowed_statuses = {
+                        UNAuthorizationStatusAuthorized,
+                        UNAuthorizationStatusProvisional,
+                        UNAuthorizationStatusEphemeral,
+                    }
+                    self._notifications_authorized = status in allowed_statuses
+                    if self._notifications_authorized:
+                        return
+                    if status == UNAuthorizationStatusNotDetermined:
+                        self._request_notification_authorization(center)
+                    elif status == UNAuthorizationStatusDenied:
+                        logger.info(
+                            "macOS notifications are disabled. Enable them in "
+                            "System Settings > Notifications for MagnetLinker "
+                            "(packaged app) or the Python host app (source run)."
+                        )
+                    else:
+                        logger.warning(
+                            "Unexpected macOS notification authorization status: %s",
+                            status,
+                        )
 
-                center.requestAuthorizationWithOptions_completionHandler_(
-                    options, auth_completion
+                center.getNotificationSettingsWithCompletionHandler_(
+                    settings_completion
                 )
             except Exception as e:
                 logger.warning("Error setting up notifications: %s", e)
+
+    def _request_notification_authorization(self, center: Any) -> None:
+        def auth_completion(granted: bool, error: Any) -> None:
+            self._notifications_authorized = granted
+            if not granted:
+                logger.info(
+                    "macOS notification permission was not granted. Enable "
+                    "notifications in System Settings > Notifications for "
+                    "MagnetLinker (packaged app) or the Python host app (source run)."
+                )
+            elif error:
+                logger.warning("Notification authorization error: %s", error)
+
+        center.requestAuthorizationWithOptions_completionHandler_(
+            UNAuthorizationOptionAlert, auth_completion
+        )
 
     def _get_app_icon(self) -> Optional[NSImage]:
         """Get the application icon as NSImage.
@@ -2476,25 +2514,37 @@ class MacOSGUIManager:
             logger.exception("Error displaying error dialog: %s", e)
 
     def _show_notification(self, title: str, message: str) -> None:
-        """Show a notification using NSAlert (system notifications require special permissions).
+        """Show a macOS user notification.
 
         Args:
             title: Notification title.
             message: Notification message.
         """
-        # Use NSAlert directly since system notifications require special permissions
-        # that this app doesn't have
+        if not HAS_USER_NOTIFICATIONS:
+            logger.warning(
+                "Cannot show notification: macOS UserNotifications is unavailable"
+            )
+            return
+
+        if not self._notifications_authorized:
+            return
+
         try:
-            alert = NSAlert.alloc().init()
-            if self._get_app_icon():
-                alert.setIcon_(self._get_app_icon())
-            alert.setMessageText_(title)
-            alert.setInformativeText_(message)
-            alert.setAlertStyle_(NSAlertStyleInformational)
-            alert.addButtonWithTitle_("OK")
-            alert.runModal()
+            content = UNMutableNotificationContent.alloc().init()
+            content.setTitle_(title)
+            content.setBody_(message)
+            request = UNNotificationRequest.requestWithIdentifier_content_trigger_(
+                str(uuid.uuid4()), content, None
+            )
+
+            def completion(error: Any) -> None:
+                if error:
+                    logger.warning("Could not schedule macOS notification: %s", error)
+
+            center = UNUserNotificationCenter.currentNotificationCenter()
+            center.addNotificationRequest_withCompletionHandler_(request, completion)
         except Exception as e:
-            logger.warning("Error showing notification alert: %s", e)
+            logger.warning("Error showing macOS notification: %s", e)
 
     def run(self) -> None:
         """Start the rumps menu bar app."""

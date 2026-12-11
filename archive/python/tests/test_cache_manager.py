@@ -6,6 +6,7 @@ import unittest
 import os
 import json
 import tempfile
+from types import SimpleNamespace
 from unittest.mock import Mock, patch, MagicMock
 from pathlib import Path
 
@@ -25,6 +26,87 @@ class IsolatedCacheTestCase(unittest.TestCase):
         home_patcher.start()
         self.addCleanup(home_patcher.stop)
         self.addCleanup(self._temporary_home.cleanup)
+        platform_patcher = patch("magnetlinker.CacheManager.sys.platform", "linux")
+        platform_patcher.start()
+        self.addCleanup(platform_patcher.stop)
+
+
+class TestMacOSKeychainCredentials(IsolatedCacheTestCase):
+    """Test macOS Keychain storage without touching the user's real Keychain."""
+
+    def setUp(self):
+        super().setUp()
+        self.cache_mgr = CacheManager()
+        self.security = SimpleNamespace(
+            kSecClass="class",
+            kSecClassGenericPassword="generic-password",
+            kSecAttrService="service",
+            kSecAttrAccount="account",
+            kSecValueData="value-data",
+            kSecReturnData="return-data",
+            kSecMatchLimit="match-limit",
+            kSecMatchLimitOne="one",
+            errSecSuccess=0,
+            errSecItemNotFound=-25300,
+            SecItemAdd=Mock(return_value=0),
+            SecItemCopyMatching=Mock(return_value=(-25300, None)),
+            SecItemUpdate=Mock(return_value=-25300),
+            SecItemDelete=Mock(return_value=-25300),
+        )
+        self.security_patcher = patch.dict("sys.modules", {"Security": self.security})
+        self.security_patcher.start()
+        self.addCleanup(self.security_patcher.stop)
+        self.platform_patcher = patch("magnetlinker.CacheManager.sys.platform", "darwin")
+        self.platform_patcher.start()
+        self.addCleanup(self.platform_patcher.stop)
+
+    def test_saves_and_loads_credentials_through_keychain(self):
+        from Foundation import NSData
+
+        payload = json.dumps(
+            {"username": "mac-user", "password": "mac-pass"}
+        ).encode("utf-8")
+        self.security.SecItemCopyMatching.return_value = (
+            0,
+            NSData.dataWithBytes_length_(payload, len(payload)),
+        )
+
+        self.cache_mgr.save_credentials("mac-user", "mac-pass")
+        credentials = self.cache_mgr.load_credentials()
+
+        self.assertEqual(credentials, ("mac-user", "mac-pass"))
+        self.security.SecItemAdd.assert_called_once()
+        self.assertEqual(
+            bytes(self.security.SecItemAdd.call_args.args[0]["value-data"]),
+            payload,
+        )
+
+    def test_migrates_legacy_credentials_to_keychain(self):
+        migration_dir = Path(self._temporary_home.name) / "migration"
+        migration_dir.mkdir()
+        self.cache_mgr.get_cache_directory = Mock(return_value=migration_dir)
+        with patch("magnetlinker.CacheManager.sys.platform", "linux"):
+            self.cache_mgr.save_credentials("legacy-user", "legacy-pass")
+        with patch("magnetlinker.CacheManager.sys.platform", "darwin"):
+            credentials = self.cache_mgr.load_credentials()
+
+        self.assertEqual(credentials, ("legacy-user", "legacy-pass"))
+        self.security.SecItemAdd.assert_called_once()
+        self.assertFalse((migration_dir / "qbittorrent_credentials.json").exists())
+
+    def test_deletes_keychain_credentials(self):
+        self.security.SecItemDelete.return_value = 0
+
+        self.assertTrue(self.cache_mgr.delete_login_cache())
+        self.security.SecItemDelete.assert_called_once()
+
+    def test_updates_existing_keychain_credentials(self):
+        self.security.SecItemUpdate.return_value = 0
+
+        self.cache_mgr.save_credentials("updated-user", "updated-pass")
+
+        self.security.SecItemUpdate.assert_called_once()
+        self.security.SecItemAdd.assert_not_called()
 
 
 class TestCacheManagerKeyManagement(IsolatedCacheTestCase):
@@ -303,8 +385,8 @@ class TestCacheManagerSites(IsolatedCacheTestCase):
     def test_save_and_load_server_sites(self):
         """Test saving and loading custom server shortcuts."""
         custom_servers = [
-            {"name": "OpenMediaVault", "url": "http://192.168.1.152/"},
-            {"name": "Sonarr", "url": "http://192.168.1.152:8989"},
+            {"name": "OpenMediaVault", "url": "http://localhost/"},
+            {"name": "Sonarr", "url": "http://localhost:8989"},
         ]
 
         self.cache_mgr.save_server_sites(custom_servers)
