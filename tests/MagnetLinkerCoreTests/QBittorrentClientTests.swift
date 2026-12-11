@@ -87,6 +87,40 @@ final class QBittorrentClientTests: XCTestCase {
     XCTAssertTrue(requests[1].url?.path.hasSuffix("/app/version") == true)
   }
 
+  func testListsQBittorrentCategoriesAndSavePaths() async throws {
+    var requests: [URLRequest] = []
+    StubURLProtocol.handler = { request in
+      requests.append(request)
+      if request.url?.path.hasSuffix("/auth/login") == true {
+        return (200, Data("Ok.".utf8))
+      }
+      return (
+        200,
+        Data(
+          #"{"tv-sonarr":{"name":"tv-sonarr","savePath":"/downloads/tv"},"radarr":{"name":"radarr","savePath":"/downloads/movies"}}"#
+            .utf8
+        )
+      )
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    let categories = try await makeClient().listCategories(
+      url: "http://localhost:8080",
+      credentials: Credentials(username: "user", password: "pass")
+    )
+
+    XCTAssertEqual(
+      categories,
+      [
+        QBittorrentCategory(name: "radarr", savePath: "/downloads/movies"),
+        QBittorrentCategory(name: "tv-sonarr", savePath: "/downloads/tv"),
+      ]
+    )
+    XCTAssertEqual(requests.count, 2)
+    XCTAssertTrue(requests[1].url?.path.hasSuffix("/torrents/categories") == true)
+    XCTAssertEqual(requests[1].httpMethod, "GET")
+  }
+
   func testConnectionNetworkFailureIncludesActionableGuidance() async {
     StubURLProtocol.networkError = URLError(.cannotConnectToHost)
     defer { StubURLProtocol.networkError = nil }
@@ -187,6 +221,74 @@ final class QBittorrentClientTests: XCTestCase {
     XCTAssertEqual(addBodies.count, 2)
     XCTAssertTrue(addBodies[0].contains("category=films-custom"))
     XCTAssertTrue(addBodies[1].contains("category=shows-custom"))
+  }
+
+  func testCategorySavePathModeOmitsExplicitSavePath() async throws {
+    var requests: [URLRequest] = []
+    StubURLProtocol.handler = { request in
+      requests.append(request)
+      return (200, Data("Ok.".utf8))
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    var settings = AppSettings()
+    settings.useMoviesCategorySavePath = true
+    settings.useSeriesCategorySavePath = true
+    let client = makeClient()
+    for kind in [ContentKind.movie, .series] {
+      _ = try await client.addMagnet(
+        "magnet:?xt=urn:btih:abc",
+        url: "http://localhost:8080",
+        credentials: Credentials(username: "user", password: "pass"),
+        settings: settings,
+        kind: kind
+      )
+    }
+
+    let addBodies =
+      try requests
+      .filter { $0.url?.path.hasSuffix("/torrents/add") == true }
+      .map { String(decoding: try XCTUnwrap(requestBody(of: $0)), as: UTF8.self) }
+    XCTAssertEqual(addBodies.count, 2)
+    XCTAssertTrue(addBodies[0].contains("category=radarr"))
+    XCTAssertTrue(addBodies[1].contains("category=tv-sonarr"))
+    XCTAssertFalse(addBodies[0].contains("savepath="))
+    XCTAssertFalse(addBodies[1].contains("savepath="))
+  }
+
+  func testTorrentFileCanUseItsCategorySavePath() async throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let torrentURL = directory.appendingPathComponent("sample.torrent")
+    try Data("torrent-bytes".utf8).write(to: torrentURL)
+
+    var addRequest: URLRequest?
+    StubURLProtocol.handler = { request in
+      if request.url?.path.hasSuffix("/torrents/add") == true {
+        addRequest = request
+      }
+      let response = request.url?.path.hasSuffix("/auth/login") == true ? "Ok." : ""
+      return (200, Data(response.utf8))
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    var settings = AppSettings()
+    settings.useSeriesCategorySavePath = true
+    _ = try await makeClient().addTorrentFile(
+      at: torrentURL,
+      url: "http://localhost:8080",
+      credentials: Credentials(username: "user", password: "pass"),
+      settings: settings,
+      kind: .series
+    )
+
+    let request = try XCTUnwrap(addRequest)
+    let body = String(decoding: try XCTUnwrap(requestBody(of: request)), as: UTF8.self)
+    XCTAssertTrue(body.contains("name=\"category\""))
+    XCTAssertTrue(body.contains("\r\n\r\ntv-sonarr\r\n"))
+    XCTAssertFalse(body.contains("name=\"savepath\""))
   }
 
   func testAddsTorrentFileAsMultipartFormData() async throws {

@@ -48,6 +48,8 @@ public struct AppSettings: Equatable, Sendable {
   public var moviesDirectory = "/movies"
   public var moviesCategory = "radarr"
   public var seriesCategory = "tv-sonarr"
+  public var useMoviesCategorySavePath = false
+  public var useSeriesCategorySavePath = false
   public var savedSites = [
     SavedShortcut(name: "nyaa.si", url: "https://nyaa.si"),
     SavedShortcut(name: "ext.to", url: "https://ext.to"),
@@ -83,6 +85,10 @@ public struct AppSettings: Equatable, Sendable {
     moviesDirectory = values["movies_directory"] as? String ?? moviesDirectory
     moviesCategory = values["movies_category"] as? String ?? moviesCategory
     seriesCategory = values["series_category"] as? String ?? seriesCategory
+    useMoviesCategorySavePath =
+      values["use_movies_category_save_path"] as? Bool ?? useMoviesCategorySavePath
+    useSeriesCategorySavePath =
+      values["use_series_category_save_path"] as? Bool ?? useSeriesCategorySavePath
     savedSites = Self.shortcuts(values["saved_sites"]) ?? savedSites
     savedServers = Self.shortcuts(values["saved_server_sites"]) ?? savedServers
   }
@@ -100,6 +106,8 @@ public struct AppSettings: Equatable, Sendable {
       "movies_directory": moviesDirectory,
       "movies_category": moviesCategory,
       "series_category": seriesCategory,
+      "use_movies_category_save_path": useMoviesCategorySavePath,
+      "use_series_category_save_path": useSeriesCategorySavePath,
       "saved_sites": savedSites.map { ["name": $0.name, "url": $0.url] },
       "saved_server_sites": savedServers.map { ["name": $0.name, "url": $0.url] },
     ]

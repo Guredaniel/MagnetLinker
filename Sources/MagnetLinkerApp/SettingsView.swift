@@ -148,19 +148,52 @@ struct SettingsView: View {
   private var directoriesSettings: some View {
     Form {
       Section("qBittorrent Save Paths") {
-        TextField("Series directory", text: binding(\.seriesDirectory))
-        TextField("Movies directory", text: binding(\.moviesDirectory))
+        Toggle(
+          "Use movie category save path",
+          isOn: binding(\.useMoviesCategorySavePath)
+        )
+        if model.settings.useMoviesCategorySavePath {
+          Text(categorySavePathDescription(for: model.settings.moviesCategory))
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        } else {
+          TextField("Movies directory", text: binding(\.moviesDirectory))
+        }
+
+        Toggle(
+          "Use series category save path",
+          isOn: binding(\.useSeriesCategorySavePath)
+        )
+        if model.settings.useSeriesCategorySavePath {
+          Text(categorySavePathDescription(for: model.settings.seriesCategory))
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        } else {
+          TextField("Series directory", text: binding(\.seriesDirectory))
+        }
+
         Text(
-          "Paths are on the qBittorrent machine, which may be remote. MagnetLinker cannot inspect them in advance; if qBittorrent rejects an add, it will ask you to verify the path exists and is writable there."
+          "Custom paths are interpreted on the qBittorrent machine. When category save paths are enabled, MagnetLinker leaves the path choice to qBittorrent."
         )
         .font(.callout)
         .foregroundStyle(.secondary)
       }
       Section("qBittorrent Categories") {
-        TextField("Movie category", text: binding(\.moviesCategory))
-        TextField("Series category", text: binding(\.seriesCategory))
+        categoryRow("Movie category", setting: \.moviesCategory)
+        categoryRow("Series category", setting: \.seriesCategory)
+        HStack {
+          Button(model.isLoadingCategories ? "Loading…" : "Load from qBittorrent") {
+            model.loadQBittorrentCategories()
+          }
+          .disabled(model.isLoadingCategories)
+          if !model.categoryLoadMessage.isEmpty {
+            Text(model.categoryLoadMessage)
+              .font(.callout)
+              .foregroundStyle(.secondary)
+          }
+        }
         Text(
-          "Categories are sent to qBittorrent and should match the categories configured in Radarr and Sonarr. Leave a field empty to disable its category."
+          "Categories must match qBittorrent and the categories configured in Radarr and Sonarr. Use the menu to choose a category loaded from qBittorrent, or enter one manually."
         )
         .font(.callout)
         .foregroundStyle(.secondary)
@@ -168,6 +201,48 @@ struct SettingsView: View {
     }
     .formStyle(.grouped)
     .navigationTitle("Directories")
+  }
+
+  private func categoryRow(
+    _ title: String,
+    setting: WritableKeyPath<AppSettings, String>
+  ) -> some View {
+    HStack(spacing: 10) {
+      Text(title)
+        .frame(width: 130, alignment: .leading)
+      TextField("", text: binding(setting))
+        .accessibilityLabel(title)
+        .frame(maxWidth: .infinity)
+      Menu {
+        ForEach(model.qbittorrentCategories) { category in
+          Button {
+            model.update(setting, to: category.name)
+          } label: {
+            if category.savePath.isEmpty {
+              Text(category.name)
+            } else {
+              Text("\(category.name) — \(category.savePath)")
+            }
+          }
+        }
+      } label: {
+        Image(systemName: "list.bullet")
+      }
+      .help("Choose a category loaded from qBittorrent")
+      .disabled(model.qbittorrentCategories.isEmpty)
+    }
+  }
+
+  private func categorySavePathDescription(for name: String) -> String {
+    guard !model.qbittorrentCategories.isEmpty else {
+      return "Load categories from qBittorrent to see this category’s save path."
+    }
+    guard let category = model.qbittorrentCategories.first(where: { $0.name == name }) else {
+      return "The selected category was not found in qBittorrent."
+    }
+    return category.savePath.isEmpty
+      ? "qBittorrent will use its default save path for this category."
+      : "qBittorrent category save path: \(category.savePath)"
   }
 
   private var qbittorrentSettings: some View {

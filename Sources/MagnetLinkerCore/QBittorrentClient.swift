@@ -6,6 +6,18 @@ public enum ContentKind: Sendable {
   case series
 }
 
+public struct QBittorrentCategory: Equatable, Identifiable, Sendable {
+  public let name: String
+  public let savePath: String
+
+  public var id: String { name }
+
+  public init(name: String, savePath: String) {
+    self.name = name
+    self.savePath = savePath
+  }
+}
+
 public enum TorrentSubmissionResult: Equatable, Sendable {
   case added
   case alreadyExists(name: String?)
@@ -83,6 +95,31 @@ public actor QBittorrentClient {
     let (data, response) = try await send(request, action: "Could not reach qBittorrent")
     try validate(response, data: data, action: "qBittorrent connection check failed")
     return String(decoding: data, as: UTF8.self)
+  }
+
+  public func listCategories(
+    url: String,
+    credentials: Credentials?
+  ) async throws -> [QBittorrentCategory] {
+    let base = try baseURL(url)
+    guard let credentials else { throw QBittorrentError.missingCredentials }
+    try await login(baseURL: base, credentials: credentials)
+
+    var request = URLRequest(url: endpoint("torrents/categories", baseURL: base))
+    request.timeoutInterval = 10
+    let (data, response) = try await send(request, action: "Could not load qBittorrent categories")
+    try validate(response, data: data, action: "Could not load qBittorrent categories")
+    guard let values = try JSONSerialization.jsonObject(with: data) as? [String: [String: Any]]
+    else {
+      throw QBittorrentError.invalidResponse
+    }
+    return values.map { key, value in
+      QBittorrentCategory(
+        name: value["name"] as? String ?? key,
+        savePath: value["savePath"] as? String ?? ""
+      )
+    }
+    .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
   }
 
   public func addMagnet(
@@ -447,8 +484,10 @@ public actor QBittorrentClient {
     let path: String
     switch kind {
     case .movie:
+      if settings.useMoviesCategorySavePath { return nil }
       path = settings.moviesDirectory
     case .series:
+      if settings.useSeriesCategorySavePath { return nil }
       path = settings.seriesDirectory
     }
     return path.isEmpty ? nil : path

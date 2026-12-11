@@ -66,7 +66,7 @@ The Swift app targets macOS 27 and later on Apple silicon. Its build does not us
 
 1. Launch MagnetLinker and open **Settings**.
 2. Under **qBittorrent**, enter the Web UI address, save the credentials to Keychain, and select **Test Connection**.
-3. Under **Directories**, set the movie and series paths as they appear to qBittorrent.
+3. Under **Directories**, load categories from qBittorrent, select the movie and series categories, and choose whether to use each category's save path or a custom path.
 4. Under **General**, enable clipboard monitoring. Allow pasteboard access when macOS asks; if access is blocked, set MagnetLinker to **Allow** in **System Settings > Privacy & Security > Pasteboard**.
 5. Copy a magnet link. MagnetLinker will ask whether it is a movie or series, then send it to qBittorrent. Enable **Launch at login** if desired.
 
@@ -76,10 +76,10 @@ If the connection test fails, check that qBittorrent's Web UI is enabled and rea
 
 1. In qBittorrent, enable the Web UI and make sure it is reachable from the computer running MagnetLinker.
 2. Launch MagnetLinker and open **Settings**.
-3. Enter the qBittorrent Web UI URL and movie and series save paths.
+3. Enter the qBittorrent Web UI URL and credentials.
 4. Enter your qBittorrent credentials, then use **Test Connection** to verify the connection.
 5. Choose whether clipboard monitoring is enabled and adjust the behavior to suit your workflow.
-6. In Settings > Directories, set the movie and series categories (defaults: `radarr` and `tv-sonarr`). Create matching categories in qBittorrent if needed, configure Radarr's qBittorrent download client to use the movie category and Sonarr's to use the series category, and align their category save paths with MagnetLinker's movie and series directories.
+6. In Settings > Directories, load qBittorrent categories and select the categories for movies and series (defaults: `radarr` and `tv-sonarr`). Set each save-path option to either use the selected qBittorrent category's path or override it with a custom path. Configure Radarr's qBittorrent download client to use the movie category and Sonarr's to use the series category.
 
 Use the URL and paths appropriate to your qBittorrent setup; the defaults may not match your computer or network. Local HTTP connections are allowed for LAN servers. Use HTTPS for remote qBittorrent servers and secure the Web UI appropriately.
 

@@ -33,6 +33,8 @@ final class SettingsStoreTests: XCTestCase {
     XCTAssertEqual(settings.seriesDirectory, "/media/tv")
     XCTAssertEqual(settings.moviesCategory, "radarr")
     XCTAssertEqual(settings.seriesCategory, "tv-sonarr")
+    XCTAssertFalse(settings.useMoviesCategorySavePath)
+    XCTAssertFalse(settings.useSeriesCategorySavePath)
     XCTAssertEqual(settings.savedSites.map(\.name), ["Example"])
     XCTAssertEqual(settings.savedSites.map(\.url), ["https://example.test"])
     XCTAssertEqual(settings.savedServers.map(\.name), ["NAS"])
@@ -62,6 +64,8 @@ final class SettingsStoreTests: XCTestCase {
     settings.moviesDirectory = "/downloads/films"
     settings.moviesCategory = "feature-films"
     settings.seriesCategory = "television"
+    settings.useMoviesCategorySavePath = true
+    settings.useSeriesCategorySavePath = true
     try SettingsStore(fileURL: file).save(settings)
 
     let saved = try XCTUnwrap(
@@ -73,6 +77,8 @@ final class SettingsStoreTests: XCTestCase {
     XCTAssertEqual(saved["movies_directory"] as? String, "/downloads/films")
     XCTAssertEqual(saved["movies_category"] as? String, "feature-films")
     XCTAssertEqual(saved["series_category"] as? String, "television")
+    XCTAssertEqual(saved["use_movies_category_save_path"] as? Bool, true)
+    XCTAssertEqual(saved["use_series_category_save_path"] as? Bool, true)
     XCTAssertNil(saved["alt_movies_directory"])
     XCTAssertNil(saved["alt_series_directory"])
     XCTAssertNil(saved["alternative_directories_enabled"])

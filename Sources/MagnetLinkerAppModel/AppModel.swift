@@ -16,6 +16,9 @@ public final class AppModel: ObservableObject {
   @Published public private(set) var connectionTestSucceeded: Bool?
   @Published public private(set) var canRetryLastSubmission = false
   @Published public private(set) var isSubmitting = false
+  @Published public private(set) var qbittorrentCategories: [QBittorrentCategory] = []
+  @Published public private(set) var isLoadingCategories = false
+  @Published public private(set) var categoryLoadMessage = ""
   private let settingsStore: SettingsStore
   private let credentialStore: any CredentialStore
   private let client: QBittorrentClient
@@ -208,6 +211,25 @@ public final class AppModel: ObservableObject {
         connectionTestMessage = error.localizedDescription
         connectionTestSucceeded = false
         status = error.localizedDescription
+      }
+    }
+  }
+
+  public func loadQBittorrentCategories() {
+    guard !isLoadingCategories else { return }
+    isLoadingCategories = true
+    categoryLoadMessage = "Loading qBittorrent categories…"
+    Task {
+      defer { isLoadingCategories = false }
+      do {
+        let credentials = try credentialStore.load()
+        qbittorrentCategories = try await client.listCategories(
+          url: settings.qbittorrentURL,
+          credentials: credentials
+        )
+        categoryLoadMessage = "Loaded \(qbittorrentCategories.count) categories"
+      } catch {
+        categoryLoadMessage = error.localizedDescription
       }
     }
   }

@@ -70,6 +70,34 @@ final class AppModelIntegrationTests: XCTestCase {
     XCTAssertEqual(model.connectionTestMessage, "Connected to qBittorrent")
   }
 
+  func testSettingsCanLoadCategoriesFromQBittorrent() async throws {
+    StubURLProtocol.handler = { request in
+      if request.url?.path.hasSuffix("/auth/login") == true {
+        return (200, Data("Ok.".utf8))
+      }
+      return (
+        200,
+        Data(#"{"radarr":{"name":"radarr","savePath":"/movies"}}"#.utf8)
+      )
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = makeModel(settingsStore: store, client: makeClient())
+    model.update(\.qbittorrentURL, to: "http://localhost:8080")
+
+    model.loadQBittorrentCategories()
+    await waitForCategoryLoad(model)
+
+    XCTAssertEqual(
+      model.qbittorrentCategories,
+      [
+        QBittorrentCategory(name: "radarr", savePath: "/movies")
+      ])
+    XCTAssertEqual(model.categoryLoadMessage, "Loaded 1 categories")
+  }
+
   func testConnectionFeedbackReportsLoginFailure() async throws {
     StubURLProtocol.handler = { _ in
       (200, Data("Fails.".utf8))
@@ -222,6 +250,18 @@ final class AppModelIntegrationTests: XCTestCase {
       try? await Task.sleep(for: .milliseconds(10))
     }
     XCTFail("Torrent submission did not finish")
+  }
+
+  private func waitForCategoryLoad(_ model: AppModel) async {
+    for _ in 0..<200 {
+      if !model.isLoadingCategories
+        && model.categoryLoadMessage != "Loading qBittorrent categories…"
+      {
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    XCTFail("Category loading did not finish")
   }
 }
 
