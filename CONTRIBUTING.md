@@ -10,7 +10,7 @@ Thanks for helping improve MagnetLinker.
 
 ## Development setup
 
-The active app targets macOS 27 or newer on Apple silicon and uses Swift 6.4 or newer.
+The active app targets macOS 27 or newer on Apple silicon and uses Swift 6.3 or newer.
 
 ## Tests
 

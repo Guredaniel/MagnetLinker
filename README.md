@@ -19,7 +19,7 @@ MagnetLinker is a native macOS menu bar companion for [qBittorrent](https://www.
 ## Requirements
 
 - macOS 27 or newer, on Apple silicon.
-- Swift 6.4 or newer to build from source.
+- Swift 6.3 or newer to build from source.
 - qBittorrent with its Web UI enabled and reachable from this computer.
 
 ## Get the app

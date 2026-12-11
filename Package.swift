@@ -1,9 +1,9 @@
-// swift-tools-version: 6.4
+// swift-tools-version: 6.3
 import PackageDescription
 
 let package = Package(
   name: "MagnetLinker",
-  platforms: [.macOS(.v27)],
+  platforms: [.macOS("27.0")],
   products: [
     .library(name: "MagnetLinkerCore", targets: ["MagnetLinkerCore"]),
     .executable(name: "MagnetLinker", targets: ["MagnetLinkerApp"]),
