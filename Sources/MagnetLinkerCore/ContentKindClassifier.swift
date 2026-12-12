@@ -6,12 +6,12 @@ public enum ContentKindClassifier {
     let patterns = [
       // S01E02, S1E2, S01E01-E02, S01E01E02
       #"(?<![A-Za-z0-9])S\d{1,2}E\d{1,3}(?:[-E]?\d{1,3})*(?![A-Za-z0-9])"#,
-      // Season pack without episode: S01, S02 (not part of another word)
-      #"(?<![A-Za-z0-9])S\d{1,2}(?![A-Za-z0-9])"#,
-      // "Season 1", "Season.02", "Season_3"
-      #"(?<![A-Za-z0-9])Season[\s._-]*\d{1,2}(?![A-Za-z0-9])"#,
-      // 1x05, 12x01
-      #"(?<![A-Za-z0-9])\d{1,2}x\d{1,3}(?![A-Za-z0-9])"#,
+      // Season pack or range: S01, S01-02, S01-S08
+      #"(?<![A-Za-z0-9])S\d{1,2}(?:[-–]S?\d{1,2})?(?![A-Za-z0-9])"#,
+      // "Season 1", "Season.02", "Сезон 1"
+      #"(?<![A-Za-z0-9\p{Cyrillic}])(?:Season|Сезон)[\s._-]*\d{1,2}(?![A-Za-z0-9\p{Cyrillic}])"#,
+      // 1x05, 02x01-06
+      #"(?<![A-Za-z0-9])\d{1,2}x\d{1,3}(?:[-–]\d{1,3})?(?![A-Za-z0-9])"#,
       // Ep 05, Episode 12
       #"(?<![A-Za-z0-9])(?:Ep|Episode)[\s._-]*\d{1,3}(?![A-Za-z0-9])"#,
       // Mini-series, TV series, Complete Series, Complete Season
@@ -35,6 +35,11 @@ public enum ContentKindClassifier {
   private static let yearRegex = try? NSRegularExpression(
     pattern: #"(?<!\d)(?:19\d{2}|20\d{2})(?!\d)"#,
     options: []
+  )
+
+  private static let videoReleaseTagRegex = try? NSRegularExpression(
+    pattern: #"(?<![A-Za-z0-9])(?:WEB-?DLRip|WEB-?DL|WEBRip|BDRip|HDRip|DVDRip|BluRay|REMUX|HDTVRip)(?![A-Za-z0-9])"#,
+    options: [.caseInsensitive]
   )
 
   /// Extracts and decodes the `dn` (display name) parameter from a magnet URI, if present.
@@ -84,6 +89,10 @@ public enum ContentKindClassifier {
     }
 
     if let yearRegex, matches(yearRegex, in: trimmed) {
+      return .movie
+    }
+
+    if let videoReleaseTagRegex, matches(videoReleaseTagRegex, in: trimmed) {
       return .movie
     }
 

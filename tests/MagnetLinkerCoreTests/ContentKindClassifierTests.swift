@@ -53,4 +53,31 @@ final class ContentKindClassifierTests: XCTestCase {
     XCTAssertNil(ContentKindClassifier.classify(name: "ubuntu-24.04-desktop-amd64"))
     XCTAssertNil(ContentKindClassifier.classify(name: ""))
   }
+
+  func testClassifiesRutorSeriesAndMovieMagnets() {
+    let seriesMagnet =
+      "magnet:?xt=urn:btih:4e06fa747c585fba9fd923b7ae1e2a2e4f1f7165&dn=rutor.info_%D0%A2%D0%B5%D0%BB%D0%BE+%2F+The+Body+%5BS01%5D+%282026%29+WEB-DL+1080p+%7C+D&tr=udp://opentor.net:6969&tr=http://retracker.local/announce"
+    XCTAssertEqual(ContentKindClassifier.classify(magnet: seriesMagnet), .series)
+
+    let movieMagnet =
+      "magnet:?xt=urn:btih:673f162ee50476fcb7eb9395779bab97f7872502&dn=rutor.info_%D0%94%D0%B5%D0%BD%D1%8C+%D0%BD%D0%B0%D0%BF%D0%B5%D1%80%D0%B5%D0%BA%D0%BE%D1%81%D1%8F%D0%BA+%2F+Bad+Day+%282026%29+WEB-DL+1080p+%D0%BE%D1%82+EniaHD+%7C+D+%7C+Movie+Dubbing&tr=udp://opentor.net:6969&tr=http://retracker.local/announce"
+    XCTAssertEqual(ContentKindClassifier.classify(magnet: movieMagnet), .movie)
+
+    XCTAssertEqual(
+      ContentKindClassifier.classify(name: "Гангстерленд / MobLand [S01-02] (2025-2026) WEB-DLRip | LostFilm"),
+      .series
+    )
+    XCTAssertEqual(
+      ContentKindClassifier.classify(name: "Джентльмены / The Gentlemen [S02] (2026) WEB-DL 1080p от EniaHD | D | Movie Dubbing"),
+      .series
+    )
+    XCTAssertEqual(
+      ContentKindClassifier.classify(name: "Декстер: Воскрешение / Dexter: Resurrection [02x01-06 из 10] (2026) WEB-DL 1080p | HDrezka Studio"),
+      .series
+    )
+    XCTAssertEqual(
+      ContentKindClassifier.classify(name: "Битва моторов WEB-DLRip-AVC от ExKinoRay"),
+      .movie
+    )
+  }
 }
