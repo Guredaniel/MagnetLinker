@@ -128,6 +128,12 @@ struct SettingsView: View {
       }
 
       Section("Remembering") {
+        Toggle("Auto-detect Movie or Series from name", isOn: binding(\.autoGuessContentType))
+        Text(
+          "Automatically routes magnets and .torrent files when the name matches common movie or series patterns, skipping the prompt."
+        )
+        .font(.callout)
+        .foregroundStyle(.secondary)
         LabeledContent("Remember selection for") {
           HStack(spacing: 12) {
             Slider(value: binding(\.cacheDurationMinutes), in: 0...180, step: 5)

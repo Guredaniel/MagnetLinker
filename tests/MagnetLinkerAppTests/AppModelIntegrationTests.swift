@@ -224,6 +224,52 @@ final class AppModelIntegrationTests: XCTestCase {
     XCTAssertFalse(model.canRetryLastSubmission)
   }
 
+  func testAutoGuessRoutesSeriesMagnetWithoutPrompt() async throws {
+    var addedCategory: String?
+    StubURLProtocol.handler = { request in
+      if request.url?.path.hasSuffix("/auth/login") == true {
+        return (200, Data("Ok.".utf8))
+      }
+      if request.url?.path.hasSuffix("/torrents/info") == true {
+        return (200, Data("[]".utf8))
+      }
+      if request.url?.path.hasSuffix("/torrents/add") == true {
+        let bodyData = request.httpBody ?? request.httpBodyStream.map { stream in
+          stream.open()
+          defer { stream.close() }
+          var data = Data()
+          let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 4096)
+          defer { buffer.deallocate() }
+          while stream.hasBytesAvailable {
+            let count = stream.read(buffer, maxLength: 4096)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+          }
+          return data
+        }
+        if let bodyData, let text = String(data: bodyData, encoding: .utf8), text.contains("tv-sonarr") {
+          addedCategory = "tv-sonarr"
+        }
+        return (200, Data("Ok.".utf8))
+      }
+      return (200, Data("Ok.".utf8))
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = makeModel(settingsStore: store, client: makeClient())
+    model.update(\.qbittorrentURL, to: "http://localhost:8080")
+
+    model.processMagnet(
+      "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Severance.S02E01.1080p"
+    )
+    await waitForSubmission(model)
+
+    XCTAssertEqual(addedCategory, "tv-sonarr")
+    XCTAssertEqual(model.status, "Auto-routed Series torrent to qBittorrent")
+  }
+
   private func makeModel(
     settingsStore: SettingsStore,
     client: QBittorrentClient = QBittorrentClient(),

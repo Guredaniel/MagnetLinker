@@ -41,6 +41,7 @@ public struct AppSettings: Equatable, Sendable {
   public var monitorClipboardEnabled = true
   public var cacheDurationMinutes = 30.0
   public var indefiniteSelection = false
+  public var autoGuessContentType = true
   public var autoLaunchEnabled = false
   public var clipboardCheckInterval = 0.5
   public var qbittorrentURL = "http://localhost:8080/"
@@ -77,6 +78,7 @@ public struct AppSettings: Equatable, Sendable {
       values["monitor_clipboard_enabled"] as? Bool ?? monitorClipboardEnabled
     cacheDurationMinutes = Self.double(values["cache_duration_minutes"]) ?? cacheDurationMinutes
     indefiniteSelection = values["indefinite_selection"] as? Bool ?? indefiniteSelection
+    autoGuessContentType = values["auto_guess_content_type"] as? Bool ?? autoGuessContentType
     autoLaunchEnabled = values["auto_launch_enabled"] as? Bool ?? autoLaunchEnabled
     clipboardCheckInterval =
       Self.double(values["clipboard_check_interval"]) ?? clipboardCheckInterval
@@ -99,6 +101,7 @@ public struct AppSettings: Equatable, Sendable {
       "monitor_clipboard_enabled": monitorClipboardEnabled,
       "cache_duration_minutes": cacheDurationMinutes,
       "indefinite_selection": indefiniteSelection,
+      "auto_guess_content_type": autoGuessContentType,
       "auto_launch_enabled": autoLaunchEnabled,
       "clipboard_check_interval": clipboardCheckInterval,
       "qbittorrent_url": qbittorrentURL,
