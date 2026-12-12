@@ -206,10 +206,15 @@ final class AppModelIntegrationTests: XCTestCase {
     let (store, directory) = try makeSettingsStore()
     defer { try? FileManager.default.removeItem(at: directory) }
     var presentedInformation: String?
+    var notifications: [String] = []
     let model = makeModel(
       settingsStore: store,
       client: makeClient(),
-      informationPresenter: { presentedInformation = $0 }
+      informationPresenter: { presentedInformation = $0 },
+      notificationSender: { message, completion in
+        notifications.append(message)
+        completion(nil)
+      }
     )
     model.update(\.qbittorrentURL, to: "http://localhost:8080")
 
@@ -220,7 +225,8 @@ final class AppModelIntegrationTests: XCTestCase {
     await waitForSubmission(model)
 
     XCTAssertEqual(model.status, "Already in qBittorrent: Existing Film")
-    XCTAssertEqual(presentedInformation, "Already in qBittorrent: Existing Film")
+    XCTAssertNil(presentedInformation)
+    XCTAssertEqual(notifications, ["Already in qBittorrent: Existing Film"])
     XCTAssertFalse(model.canRetryLastSubmission)
   }
 
@@ -258,7 +264,15 @@ final class AppModelIntegrationTests: XCTestCase {
 
     let (store, directory) = try makeSettingsStore()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let model = makeModel(settingsStore: store, client: makeClient())
+    var notifications: [String] = []
+    let model = makeModel(
+      settingsStore: store,
+      client: makeClient(),
+      notificationSender: { message, completion in
+        notifications.append(message)
+        completion(nil)
+      }
+    )
     model.update(\.qbittorrentURL, to: "http://localhost:8080")
 
     model.processMagnet(
@@ -267,14 +281,72 @@ final class AppModelIntegrationTests: XCTestCase {
     await waitForSubmission(model)
 
     XCTAssertEqual(addedCategory, "tv-sonarr")
-    XCTAssertEqual(model.status, "Auto-routed Series torrent to qBittorrent")
+    XCTAssertEqual(model.status, "Added to Series: Severance.S02E01.1080p")
+    XCTAssertEqual(notifications, ["Added to Series: Severance.S02E01.1080p"])
+  }
+
+  func testHandleIncomingURLsRoutesMagnetAndTorrentFile() async throws {
+    var addedCategories: [String] = []
+    StubURLProtocol.handler = { request in
+      if request.url?.path.hasSuffix("/auth/login") == true {
+        return (200, Data("Ok.".utf8))
+      }
+      if request.url?.path.hasSuffix("/torrents/info") == true {
+        return (200, Data("[]".utf8))
+      }
+      if request.url?.path.hasSuffix("/torrents/add") == true {
+        let bodyData = request.httpBody ?? request.httpBodyStream.map { stream in
+          stream.open()
+          defer { stream.close() }
+          var data = Data()
+          let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 4096)
+          defer { buffer.deallocate() }
+          while stream.hasBytesAvailable {
+            let count = stream.read(buffer, maxLength: 4096)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+          }
+          return data
+        }
+        if let bodyData, let text = String(data: bodyData, encoding: .utf8) {
+          if text.contains("tv-sonarr") {
+            addedCategories.append("tv-sonarr")
+          } else if text.contains("radarr") {
+            addedCategories.append("radarr")
+          }
+        }
+        return (200, Data("Ok.".utf8))
+      }
+      return (200, Data("Ok.".utf8))
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = makeModel(settingsStore: store, client: makeClient())
+    model.update(\.qbittorrentURL, to: "http://localhost:8080")
+
+    let magnetURL = try XCTUnwrap(
+      URL(string: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Severance.S02E01.1080p")
+    )
+    model.handleIncomingURLs([magnetURL])
+    await waitForSubmission(model)
+    XCTAssertEqual(addedCategories, ["tv-sonarr"])
+
+    let torrentURL = directory.appendingPathComponent("Dune.Part.Two.2024.1080p.torrent")
+    // Minimal valid bencoded torrent dictionary: d4:infod4:name4:testee
+    try Data("d4:infod4:name4:testee".utf8).write(to: torrentURL)
+    model.handleIncomingURLs([torrentURL])
+    await waitForSubmission(model)
+    XCTAssertEqual(addedCategories, ["tv-sonarr", "radarr"])
   }
 
   private func makeModel(
     settingsStore: SettingsStore,
     client: QBittorrentClient = QBittorrentClient(),
     loginLaunchManager: TestLoginLaunchManager? = nil,
-    informationPresenter: ((String) -> Void)? = nil
+    informationPresenter: ((String) -> Void)? = nil,
+    notificationSender: ((String, @escaping @Sendable (Error?) -> Void) -> Void)? = nil
   ) -> AppModel {
     AppModel(
       settingsStore: settingsStore,
@@ -285,7 +357,7 @@ final class AppModelIntegrationTests: XCTestCase {
       loginLaunchManager: loginLaunchManager ?? TestLoginLaunchManager(),
       errorPresenter: { _ in },
       informationPresenter: informationPresenter ?? { _ in },
-      notificationSender: { _, completion in completion(nil) }
+      notificationSender: notificationSender ?? { _, completion in completion(nil) }
     )
   }
 

@@ -302,7 +302,20 @@ public final class AppModel: ObservableObject {
     else {
       return
     }
-    startSubmission(.torrentFile(url, selection.kind, autoGuessed: selection.autoGuessed), isRetry: false)
+    startSubmission(
+      .torrentFile(url, selection.kind, displayName: url.lastPathComponent, autoGuessed: selection.autoGuessed),
+      isRetry: false
+    )
+  }
+
+  public func handleIncomingURLs(_ urls: [URL]) {
+    for url in urls {
+      if url.scheme?.lowercased() == "magnet" {
+        processMagnet(url.absoluteString)
+      } else if url.isFileURL {
+        processTorrentFile(url)
+      }
+    }
   }
 
   public func retryLastSubmission() {
@@ -327,11 +340,24 @@ public final class AppModel: ObservableObject {
         guessedKind: guessedKind
       )
     else { return }
-    submitMagnet(magnet, kind: selection.kind, autoGuessed: selection.autoGuessed)
+    submitMagnet(
+      magnet,
+      kind: selection.kind,
+      displayName: displayName,
+      autoGuessed: selection.autoGuessed
+    )
   }
 
-  func submitMagnet(_ magnet: String, kind: ContentKind, autoGuessed: Bool = false) {
-    startSubmission(.magnet(magnet, kind, autoGuessed: autoGuessed), isRetry: false)
+  func submitMagnet(
+    _ magnet: String,
+    kind: ContentKind,
+    displayName: String? = nil,
+    autoGuessed: Bool = false
+  ) {
+    startSubmission(
+      .magnet(magnet, kind, displayName: displayName, autoGuessed: autoGuessed),
+      isRetry: false
+    )
   }
 
   private func startSubmission(_ submission: PendingSubmission, isRetry: Bool) {
@@ -353,7 +379,7 @@ public final class AppModel: ObservableObject {
         let credentials = try credentialStore.load()
         let result: TorrentSubmissionResult
         switch submission {
-        case .magnet(let magnet, let kind, _):
+        case .magnet(let magnet, let kind, _, _):
           result = try await client.addMagnet(
             magnet,
             url: settings.qbittorrentURL,
@@ -361,7 +387,7 @@ public final class AppModel: ObservableObject {
             settings: settings,
             kind: kind
           )
-        case .torrentFile(let url, let kind, _):
+        case .torrentFile(let url, let kind, _, _):
           let accessed = url.startAccessingSecurityScopedResource()
           defer {
             if accessed { url.stopAccessingSecurityScopedResource() }
@@ -379,13 +405,15 @@ public final class AppModel: ObservableObject {
         canRetryLastSubmission = false
         switch result {
         case .added:
-          completeSubmission(autoGuessedKind: submission.autoGuessed ? submission.kind : nil)
+          completeSubmission(
+            autoGuessedKind: submission.autoGuessed ? submission.kind : nil,
+            displayName: submission.displayName
+          )
         case .alreadyExists(let name):
           let message =
             name.map { "Already in qBittorrent: \($0)" }
             ?? "This torrent is already in qBittorrent"
           status = message
-          showInformation(message)
           sendNotification(message, failurePrefix: "\(message), but")
         }
       } catch {
@@ -467,10 +495,14 @@ public final class AppModel: ObservableObject {
     return (kind, false)
   }
 
-  private func completeSubmission(autoGuessedKind: ContentKind?) {
+  private func completeSubmission(autoGuessedKind: ContentKind?, displayName: String?) {
     if let autoGuessedKind {
-      let label = autoGuessedKind == .movie ? "Movie" : "Series"
-      status = "Auto-routed \(label) torrent to qBittorrent"
+      let target = autoGuessedKind == .movie ? "Movies" : "Series"
+      if let displayName, !displayName.isEmpty {
+        status = "Added to \(target): \(displayName)"
+      } else {
+        status = "Added to \(target)"
+      }
     } else {
       status = "Torrent sent to qBittorrent"
     }
@@ -503,19 +535,26 @@ public final class AppModel: ObservableObject {
   }
 
   private enum PendingSubmission {
-    case magnet(String, ContentKind, autoGuessed: Bool)
-    case torrentFile(URL, ContentKind, autoGuessed: Bool)
+    case magnet(String, ContentKind, displayName: String?, autoGuessed: Bool)
+    case torrentFile(URL, ContentKind, displayName: String?, autoGuessed: Bool)
 
     var kind: ContentKind {
       switch self {
-      case .magnet(_, let kind, _), .torrentFile(_, let kind, _):
+      case .magnet(_, let kind, _, _), .torrentFile(_, let kind, _, _):
         return kind
+      }
+    }
+
+    var displayName: String? {
+      switch self {
+      case .magnet(_, _, let displayName, _), .torrentFile(_, _, let displayName, _):
+        return displayName
       }
     }
 
     var autoGuessed: Bool {
       switch self {
-      case .magnet(_, _, let autoGuessed), .torrentFile(_, _, let autoGuessed):
+      case .magnet(_, _, _, let autoGuessed), .torrentFile(_, _, _, let autoGuessed):
         return autoGuessed
       }
     }

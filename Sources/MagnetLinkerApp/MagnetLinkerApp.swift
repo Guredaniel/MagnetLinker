@@ -52,4 +52,9 @@ final class MagnetLinkerAppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     AppModel.shared.start()
   }
+
+  func application(_ application: NSApplication, open urls: [URL]) {
+    AppModel.shared.start()
+    AppModel.shared.handleIncomingURLs(urls)
+  }
 }
