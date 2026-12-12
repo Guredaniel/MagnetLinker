@@ -1,6 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+INSTALL_APP=false
+for arg in "$@"; do
+  case "$arg" in
+    --install)
+      INSTALL_APP=true
+      ;;
+    -h|--help)
+      echo "Usage: $0 [--install]"
+      echo "  --install  Quit MagnetLinker, copy to /Applications, refresh LaunchServices, and relaunch."
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $arg" >&2
+      exit 1
+      ;;
+  esac
+done
+
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_PATH="$PROJECT_ROOT/dist/MagnetLinker.app"
 CONTENTS_PATH="$APP_PATH/Contents"
@@ -93,3 +111,22 @@ plutil -lint "$CONTENTS_PATH/Info.plist"
 codesign --force --deep --sign - --identifier com.magnetlinker.app "$APP_PATH"
 codesign --verify --deep --strict "$APP_PATH"
 echo "Built $APP_PATH"
+
+if [[ "$INSTALL_APP" == true ]]; then
+  INSTALL_PATH="/Applications/MagnetLinker.app"
+  LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+  osascript -e 'tell application id "com.magnetlinker.app" to quit' >/dev/null 2>&1 || true
+  pkill -x MagnetLinker >/dev/null 2>&1 || true
+  sleep 0.5
+
+  rm -rf "$INSTALL_PATH"
+  cp -R "$APP_PATH" "$INSTALL_PATH"
+
+  if [[ -x "$LSREGISTER" ]]; then
+    "$LSREGISTER" -f "$INSTALL_PATH"
+  fi
+
+  open "$INSTALL_PATH"
+  echo "Installed and launched $INSTALL_PATH"
+fi

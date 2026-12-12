@@ -50,8 +50,11 @@ public enum ContentKindClassifier {
     else {
       return nil
     }
-    let decoded = rawName.replacingOccurrences(of: "+", with: " ")
-      .trimmingCharacters(in: .whitespacesAndNewlines)
+    var decoded = rawName.replacingOccurrences(of: "+", with: " ")
+    if let unescaped = decoded.removingPercentEncoding {
+      decoded = unescaped.replacingOccurrences(of: "+", with: " ")
+    }
+    decoded = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
     return decoded.isEmpty ? nil : decoded
   }
 

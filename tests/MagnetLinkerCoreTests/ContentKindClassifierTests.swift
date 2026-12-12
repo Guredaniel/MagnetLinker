@@ -79,5 +79,13 @@ final class ContentKindClassifierTests: XCTestCase {
       ContentKindClassifier.classify(name: "Битва моторов WEB-DLRip-AVC от ExKinoRay"),
       .movie
     )
+
+    let doubleEncodedSeriesMagnet =
+      "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=rutor.info_%D0%A1%D0%BA%D0%B0%D0%BC%D0%B5%D0%B9%D0%BA%D0%B0+%D0%B7%D0%B0%D0%BF%D0%B0%D1%81%D0%BD%D1%8B%D1%85+%255BS01-02%255D+%25282025%2529+WEB-DLRip-AVC+%D0%BE%D1%82+ExKinoRay"
+    XCTAssertEqual(
+      ContentKindClassifier.magnetDisplayName(from: doubleEncodedSeriesMagnet),
+      "rutor.info_Скамейка запасных [S01-02] (2025) WEB-DLRip-AVC от ExKinoRay"
+    )
+    XCTAssertEqual(ContentKindClassifier.classify(magnet: doubleEncodedSeriesMagnet), .series)
   }
 }
