@@ -10,11 +10,31 @@ final class AppModelIntegrationTests: XCTestCase {
   func testClipboardDetectorIgnoresUnchangedAndRepeatedMagnet() {
     var detector = ClipboardMagnetDetector()
     let magnet = "magnet:?xt=urn:btih:abc123"
+    var contentReadCount = 0
 
-    XCTAssertNil(detector.detect(contents: "not a magnet", changeCount: 1))
-    XCTAssertEqual(detector.detect(contents: magnet, changeCount: 2), magnet)
-    XCTAssertNil(detector.detect(contents: magnet, changeCount: 2))
-    XCTAssertNil(detector.detect(contents: magnet, changeCount: 3))
+    XCTAssertNil(
+      detector.detect(changeCount: 1) {
+        contentReadCount += 1
+        return "not a magnet"
+      })
+    XCTAssertEqual(
+      detector.detect(changeCount: 2) {
+        contentReadCount += 1
+        return magnet
+      },
+      magnet
+    )
+    XCTAssertNil(
+      detector.detect(changeCount: 2) {
+        contentReadCount += 1
+        return "another magnet"
+      })
+    XCTAssertNil(
+      detector.detect(changeCount: 3) {
+        contentReadCount += 1
+        return magnet
+      })
+    XCTAssertEqual(contentReadCount, 3)
   }
 
   func testDeniedClipboardAccessExplainsHowToAllowIt() {

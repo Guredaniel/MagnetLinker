@@ -581,10 +581,11 @@ public final class AppModel: ObservableObject {
     if status == ClipboardAccessGuidance.blockedMessage {
       status = ""
     }
+    let changeCount = pasteboard.changeCount
     guard
       let magnet = clipboardMagnetDetector.detect(
-        contents: pasteboard.string(forType: .string),
-        changeCount: pasteboard.changeCount
+        changeCount: changeCount,
+        contents: { pasteboard.string(forType: .string) }
       )
     else { return }
     processMagnet(magnet)
