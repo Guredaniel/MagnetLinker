@@ -34,6 +34,7 @@ struct MenuBarContentView: View {
         model.report(error.localizedDescription)
       }
     }
+    Divider()
 
     if !model.settings.savedSites.isEmpty {
       Menu("Sites") {
