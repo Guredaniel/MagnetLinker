@@ -240,20 +240,24 @@ final class AppModelIntegrationTests: XCTestCase {
         return (200, Data("[]".utf8))
       }
       if request.url?.path.hasSuffix("/torrents/add") == true {
-        let bodyData = request.httpBody ?? request.httpBodyStream.map { stream in
-          stream.open()
-          defer { stream.close() }
-          var data = Data()
-          let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 4096)
-          defer { buffer.deallocate() }
-          while stream.hasBytesAvailable {
-            let count = stream.read(buffer, maxLength: 4096)
-            if count <= 0 { break }
-            data.append(buffer, count: count)
+        let bodyData =
+          request.httpBody
+          ?? request.httpBodyStream.map { stream in
+            stream.open()
+            defer { stream.close() }
+            var data = Data()
+            let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 4096)
+            defer { buffer.deallocate() }
+            while stream.hasBytesAvailable {
+              let count = stream.read(buffer, maxLength: 4096)
+              if count <= 0 { break }
+              data.append(buffer, count: count)
+            }
+            return data
           }
-          return data
-        }
-        if let bodyData, let text = String(data: bodyData, encoding: .utf8), text.contains("tv-sonarr") {
+        if let bodyData, let text = String(data: bodyData, encoding: .utf8),
+          text.contains("tv-sonarr")
+        {
           addedCategory = "tv-sonarr"
         }
         return (200, Data("Ok.".utf8))
@@ -295,19 +299,21 @@ final class AppModelIntegrationTests: XCTestCase {
         return (200, Data("[]".utf8))
       }
       if request.url?.path.hasSuffix("/torrents/add") == true {
-        let bodyData = request.httpBody ?? request.httpBodyStream.map { stream in
-          stream.open()
-          defer { stream.close() }
-          var data = Data()
-          let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 4096)
-          defer { buffer.deallocate() }
-          while stream.hasBytesAvailable {
-            let count = stream.read(buffer, maxLength: 4096)
-            if count <= 0 { break }
-            data.append(buffer, count: count)
+        let bodyData =
+          request.httpBody
+          ?? request.httpBodyStream.map { stream in
+            stream.open()
+            defer { stream.close() }
+            var data = Data()
+            let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 4096)
+            defer { buffer.deallocate() }
+            while stream.hasBytesAvailable {
+              let count = stream.read(buffer, maxLength: 4096)
+              if count <= 0 { break }
+              data.append(buffer, count: count)
+            }
+            return data
           }
-          return data
-        }
         if let bodyData, let text = String(data: bodyData, encoding: .utf8) {
           if text.contains("tv-sonarr") {
             addedCategories.append("tv-sonarr")
@@ -327,7 +333,9 @@ final class AppModelIntegrationTests: XCTestCase {
     model.update(\.qbittorrentURL, to: "http://localhost:8080")
 
     let magnetURL = try XCTUnwrap(
-      URL(string: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Severance.S02E01.1080p")
+      URL(
+        string:
+          "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Severance.S02E01.1080p")
     )
     model.handleIncomingURLs([magnetURL])
     await waitForSubmission(model)

@@ -22,12 +22,14 @@ final class ContentKindClassifierTests: XCTestCase {
 
   func testClassifiesSeriesPatterns() {
     XCTAssertEqual(ContentKindClassifier.classify(name: "Severance.S02E01.1080p"), .series)
-    XCTAssertEqual(ContentKindClassifier.classify(name: "The.Last.of.Us.2023.S01E05.2160p"), .series)
+    XCTAssertEqual(
+      ContentKindClassifier.classify(name: "The.Last.of.Us.2023.S01E05.2160p"), .series)
     XCTAssertEqual(ContentKindClassifier.classify(name: "Fallout.2024.S01.COMPLETE.1080p"), .series)
     XCTAssertEqual(ContentKindClassifier.classify(name: "Andor Season 2 1080p"), .series)
     XCTAssertEqual(ContentKindClassifier.classify(name: "Show.Name.1x04.HDTV"), .series)
     XCTAssertEqual(ContentKindClassifier.classify(name: "Mini.Show.Ep03.720p"), .series)
-    XCTAssertEqual(ContentKindClassifier.classify(name: "Breaking.Bad.Complete.Series.1080p"), .series)
+    XCTAssertEqual(
+      ContentKindClassifier.classify(name: "Breaking.Bad.Complete.Series.1080p"), .series)
     XCTAssertEqual(ContentKindClassifier.classify(name: "Chernobyl.Mini-Series.2019"), .series)
   }
 
@@ -64,15 +66,20 @@ final class ContentKindClassifierTests: XCTestCase {
     XCTAssertEqual(ContentKindClassifier.classify(magnet: movieMagnet), .movie)
 
     XCTAssertEqual(
-      ContentKindClassifier.classify(name: "Гангстерленд / MobLand [S01-02] (2025-2026) WEB-DLRip | LostFilm"),
+      ContentKindClassifier.classify(
+        name: "Гангстерленд / MobLand [S01-02] (2025-2026) WEB-DLRip | LostFilm"),
       .series
     )
     XCTAssertEqual(
-      ContentKindClassifier.classify(name: "Джентльмены / The Gentlemen [S02] (2026) WEB-DL 1080p от EniaHD | D | Movie Dubbing"),
+      ContentKindClassifier.classify(
+        name: "Джентльмены / The Gentlemen [S02] (2026) WEB-DL 1080p от EniaHD | D | Movie Dubbing"),
       .series
     )
     XCTAssertEqual(
-      ContentKindClassifier.classify(name: "Декстер: Воскрешение / Dexter: Resurrection [02x01-06 из 10] (2026) WEB-DL 1080p | HDrezka Studio"),
+      ContentKindClassifier.classify(
+        name:
+          "Декстер: Воскрешение / Dexter: Resurrection [02x01-06 из 10] (2026) WEB-DL 1080p | HDrezka Studio"
+      ),
       .series
     )
     XCTAssertEqual(
@@ -98,7 +105,8 @@ final class ContentKindClassifierTests: XCTestCase {
     // Complete edition/trilogy/saga stay movies while standalone Complete is series
     XCTAssertEqual(ContentKindClassifier.classify(name: "The.Show.Complete.1080p"), .series)
     XCTAssertEqual(ContentKindClassifier.classify(name: "Dune.2021.Complete.Trilogy.2160p"), .movie)
-    XCTAssertEqual(ContentKindClassifier.classify(name: "Star.Wars.2019.Complete.Saga.1080p"), .movie)
+    XCTAssertEqual(
+      ContentKindClassifier.classify(name: "Star.Wars.2019.Complete.Saga.1080p"), .movie)
 
     // Video release tags without a year still classify as movies
     XCTAssertEqual(ContentKindClassifier.classify(name: "Some.Movie.BluRay.1080p"), .movie)

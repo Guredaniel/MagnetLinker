@@ -17,7 +17,9 @@ struct MenuBarContentView: View {
     }
     if let last = model.lastAddedTorrent {
       let targetLabel = last.kind == .movie ? "Series" : "Movies"
-      Button(model.isSwitchingKind ? "Switching to \(targetLabel)…" : "Switch Last to \(targetLabel)") {
+      Button(
+        model.isSwitchingKind ? "Switching to \(targetLabel)…" : "Switch Last to \(targetLabel)"
+      ) {
         model.switchLastAddedTorrentKind()
       }
       .disabled(model.isSwitchingKind || model.isSubmitting)

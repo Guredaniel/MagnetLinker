@@ -317,7 +317,8 @@ public final class AppModel: ObservableObject {
       return
     }
     startSubmission(
-      .torrentFile(url, selection.kind, displayName: url.lastPathComponent, autoGuessed: selection.autoGuessed),
+      .torrentFile(
+        url, selection.kind, displayName: url.lastPathComponent, autoGuessed: selection.autoGuessed),
       isRetry: false
     )
   }

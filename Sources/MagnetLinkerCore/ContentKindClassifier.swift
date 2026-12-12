@@ -28,7 +28,8 @@ public enum ContentKindClassifier {
   )
 
   private static let movieEditionCompleteRegex = try? NSRegularExpression(
-    pattern: #"(?<![A-Za-z0-9])Complete[\s._-]+(?:Edition|Cut|Collection|Trilogy|Saga)(?![A-Za-z0-9])"#,
+    pattern:
+      #"(?<![A-Za-z0-9])Complete[\s._-]+(?:Edition|Cut|Collection|Trilogy|Saga)(?![A-Za-z0-9])"#,
     options: [.caseInsensitive]
   )
 
@@ -38,7 +39,8 @@ public enum ContentKindClassifier {
   )
 
   private static let videoReleaseTagRegex = try? NSRegularExpression(
-    pattern: #"(?<![A-Za-z0-9])(?:WEB-?DLRip|WEB-?DL|WEBRip|BDRip|HDRip|DVDRip|BluRay|REMUX|HDTVRip)(?![A-Za-z0-9])"#,
+    pattern:
+      #"(?<![A-Za-z0-9])(?:WEB-?DLRip|WEB-?DL|WEBRip|BDRip|HDRip|DVDRip|BluRay|REMUX|HDTVRip)(?![A-Za-z0-9])"#,
     options: [.caseInsensitive]
   )
 
