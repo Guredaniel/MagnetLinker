@@ -421,6 +421,58 @@ final class AppModelIntegrationTests: XCTestCase {
     )
   }
 
+  func testAutoGuessSettingPersistsAcrossReload() throws {
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let model = makeModel(settingsStore: store)
+    XCTAssertTrue(model.settings.autoGuessContentType)
+    model.update(\.autoGuessContentType, to: false)
+
+    let reloaded = try store.load()
+    XCTAssertFalse(reloaded.autoGuessContentType)
+  }
+
+  func testSwitchLastAddedTorrentKindKeepsPreviousKindOnServerFailure() async throws {
+    StubURLProtocol.handler = { request in
+      let path = request.url?.path ?? ""
+      if path.hasSuffix("/auth/login") {
+        return (200, Data("Ok.".utf8))
+      }
+      if path.hasSuffix("/torrents/info") {
+        return (200, Data("[]".utf8))
+      }
+      if path.hasSuffix("/torrents/add") {
+        return (200, Data("Ok.".utf8))
+      }
+      if path.hasSuffix("/torrents/setCategory") {
+        return (500, Data("Server error".utf8))
+      }
+      return (200, Data())
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = makeModel(settingsStore: store, client: makeClient())
+    model.update(\.qbittorrentURL, to: "http://localhost:8080")
+
+    model.processMagnet(
+      "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Severance.S02E01.1080p"
+    )
+    await waitForSubmission(model)
+    XCTAssertEqual(model.lastAddedTorrent?.kind, .series)
+
+    model.switchLastAddedTorrentKind()
+    for _ in 0..<200 {
+      if !model.isSwitchingKind { break }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+
+    XCTAssertEqual(model.lastAddedTorrent?.kind, .series)
+    XCTAssertTrue(model.status.contains("HTTP 500"))
+  }
+
   private func makeModel(
     settingsStore: SettingsStore,
     client: QBittorrentClient = QBittorrentClient(),

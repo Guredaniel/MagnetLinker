@@ -87,5 +87,25 @@ final class ContentKindClassifierTests: XCTestCase {
       "rutor.info_Скамейка запасных [S01-02] (2025) WEB-DLRip-AVC от ExKinoRay"
     )
     XCTAssertEqual(ContentKindClassifier.classify(magnet: doubleEncodedSeriesMagnet), .series)
+
+    // Russian season keyword and series-over-year priority
+    XCTAssertEqual(ContentKindClassifier.classify(name: "Игра престолов Сезон 2 1080p"), .series)
+    XCTAssertEqual(
+      ContentKindClassifier.classify(name: "Blade Runner 2099 [S01] (2026) WEB-DL 1080p"),
+      .series
+    )
+
+    // Complete edition/trilogy/saga stay movies while standalone Complete is series
+    XCTAssertEqual(ContentKindClassifier.classify(name: "The.Show.Complete.1080p"), .series)
+    XCTAssertEqual(ContentKindClassifier.classify(name: "Dune.2021.Complete.Trilogy.2160p"), .movie)
+    XCTAssertEqual(ContentKindClassifier.classify(name: "Star.Wars.2019.Complete.Saga.1080p"), .movie)
+
+    // Video release tags without a year still classify as movies
+    XCTAssertEqual(ContentKindClassifier.classify(name: "Some.Movie.BluRay.1080p"), .movie)
+    XCTAssertEqual(ContentKindClassifier.classify(name: "Another.Film.BDRip"), .movie)
+
+    // Empty or whitespace dn= returns nil
+    XCTAssertNil(ContentKindClassifier.magnetDisplayName(from: "magnet:?xt=urn:btih:abc&dn="))
+    XCTAssertNil(ContentKindClassifier.magnetDisplayName(from: "magnet:?xt=urn:btih:abc&dn=+++"))
   }
 }

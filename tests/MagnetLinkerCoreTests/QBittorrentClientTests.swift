@@ -452,6 +452,105 @@ final class QBittorrentClientTests: XCTestCase {
     )
   }
 
+  func testUpdateTorrentKindWithCustomSavePathSetsCategoryAndLocation() async throws {
+    var categoryBody: String?
+    var locationBody: String?
+    var autoMgmtCalled = false
+
+    StubURLProtocol.handler = { request in
+      let path = request.url?.path ?? ""
+      if path.hasSuffix("/auth/login") {
+        return (200, Data("Ok.".utf8))
+      }
+      if path.hasSuffix("/torrents/setCategory") {
+        categoryBody = self.requestBody(of: request).flatMap { String(data: $0, encoding: .utf8) }
+        return (200, Data())
+      }
+      if path.hasSuffix("/torrents/setLocation") {
+        locationBody = self.requestBody(of: request).flatMap { String(data: $0, encoding: .utf8) }
+        return (200, Data())
+      }
+      if path.hasSuffix("/torrents/setAutoManagement") {
+        autoMgmtCalled = true
+        return (200, Data())
+      }
+      return (200, Data())
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    var settings = AppSettings()
+    settings.seriesCategory = "tv-sonarr"
+    settings.seriesDirectory = "/media/tv"
+    settings.useSeriesCategorySavePath = false
+
+    try await makeClient().updateTorrentKind(
+      hash: "0123456789abcdef0123456789abcdef01234567",
+      url: "http://localhost:8080",
+      credentials: Credentials(username: "user", password: "pass"),
+      settings: settings,
+      kind: .series
+    )
+
+    XCTAssertEqual(
+      categoryBody,
+      "category=tv-sonarr&hashes=0123456789abcdef0123456789abcdef01234567"
+    )
+    XCTAssertEqual(
+      locationBody,
+      "hashes=0123456789abcdef0123456789abcdef01234567&location=%2Fmedia%2Ftv"
+    )
+    XCTAssertFalse(autoMgmtCalled)
+  }
+
+  func testUpdateTorrentKindWithCategorySavePathEnablesAutoManagement() async throws {
+    var categoryBody: String?
+    var autoMgmtBody: String?
+    var locationCalled = false
+
+    StubURLProtocol.handler = { request in
+      let path = request.url?.path ?? ""
+      if path.hasSuffix("/auth/login") {
+        return (200, Data("Ok.".utf8))
+      }
+      if path.hasSuffix("/torrents/setCategory") {
+        categoryBody = self.requestBody(of: request).flatMap { String(data: $0, encoding: .utf8) }
+        return (200, Data())
+      }
+      if path.hasSuffix("/torrents/setLocation") {
+        locationCalled = true
+        return (200, Data())
+      }
+      if path.hasSuffix("/torrents/setAutoManagement") {
+        autoMgmtBody = self.requestBody(of: request).flatMap { String(data: $0, encoding: .utf8) }
+        return (200, Data())
+      }
+      return (200, Data())
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    var settings = AppSettings()
+    settings.moviesCategory = "radarr"
+    settings.useMoviesCategorySavePath = true
+
+    try await makeClient().updateTorrentKind(
+      hash: "0123456789abcdef0123456789abcdef01234567",
+      url: "http://localhost:8080",
+      credentials: Credentials(username: "user", password: "pass"),
+      settings: settings,
+      kind: .movie
+    )
+
+    XCTAssertEqual(
+      categoryBody,
+      "category=radarr&hashes=0123456789abcdef0123456789abcdef01234567"
+    )
+    XCTAssertEqual(
+      autoMgmtBody,
+      "enable=true&hashes=0123456789abcdef0123456789abcdef01234567"
+    )
+    XCTAssertFalse(locationCalled)
+  }
+
   private func makeClient() -> QBittorrentClient {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [StubURLProtocol.self]
