@@ -15,6 +15,13 @@ struct MenuBarContentView: View {
       }
       .disabled(model.isSubmitting)
     }
+    if let last = model.lastAddedTorrent {
+      let targetLabel = last.kind == .movie ? "Series" : "Movies"
+      Button(model.isSwitchingKind ? "Switching to \(targetLabel)…" : "Switch Last to \(targetLabel)") {
+        model.switchLastAddedTorrentKind()
+      }
+      .disabled(model.isSwitchingKind || model.isSubmitting)
+    }
     Button("Open qBittorrent") {
       model.openQBittorrent()
     }

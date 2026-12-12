@@ -341,6 +341,86 @@ final class AppModelIntegrationTests: XCTestCase {
     XCTAssertEqual(addedCategories, ["tv-sonarr", "radarr"])
   }
 
+  func testSwitchLastAddedTorrentKindTogglesBetweenMovieAndSeries() async throws {
+    var updatedCategories: [String] = []
+    var updatedLocations: [String] = []
+    StubURLProtocol.handler = { request in
+      let path = request.url?.path ?? ""
+      if path.hasSuffix("/auth/login") {
+        return (200, Data("Ok.".utf8))
+      }
+      if path.hasSuffix("/torrents/info") {
+        return (200, Data("[]".utf8))
+      }
+      if path.hasSuffix("/torrents/add") {
+        return (200, Data("Ok.".utf8))
+      }
+      if path.hasSuffix("/torrents/setCategory") {
+        if let text = Self.requestBodyText(request) {
+          updatedCategories.append(text)
+        }
+        return (200, Data())
+      }
+      if path.hasSuffix("/torrents/setLocation") {
+        if let text = Self.requestBodyText(request) {
+          updatedLocations.append(text)
+        }
+        return (200, Data())
+      }
+      return (200, Data())
+    }
+    defer { StubURLProtocol.handler = nil }
+
+    let (store, directory) = try makeSettingsStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var notifications: [String] = []
+    let model = makeModel(
+      settingsStore: store,
+      client: makeClient(),
+      notificationSender: { message, completion in
+        notifications.append(message)
+        completion(nil)
+      }
+    )
+    model.update(\.qbittorrentURL, to: "http://localhost:8080")
+
+    model.processMagnet(
+      "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Bad+Day+2026+WEB-DL"
+    )
+    await waitForSubmission(model)
+    XCTAssertEqual(model.lastAddedTorrent?.kind, .movie)
+
+    model.switchLastAddedTorrentKind()
+    for _ in 0..<200 {
+      if !model.isSwitchingKind { break }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+
+    XCTAssertEqual(model.lastAddedTorrent?.kind, .series)
+    XCTAssertEqual(model.status, "Switched to Series: Bad Day 2026 WEB-DL")
+    XCTAssertTrue(updatedCategories.last?.contains("category=tv-sonarr") == true)
+    XCTAssertTrue(updatedLocations.last?.contains("location=%2Ftv") == true)
+
+    model.switchLastAddedTorrentKind()
+    for _ in 0..<200 {
+      if !model.isSwitchingKind { break }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+
+    XCTAssertEqual(model.lastAddedTorrent?.kind, .movie)
+    XCTAssertEqual(model.status, "Switched to Movies: Bad Day 2026 WEB-DL")
+    XCTAssertTrue(updatedCategories.last?.contains("category=radarr") == true)
+    XCTAssertTrue(updatedLocations.last?.contains("location=%2Fmovies") == true)
+    XCTAssertEqual(
+      notifications,
+      [
+        "Added to Movies: Bad Day 2026 WEB-DL",
+        "Switched to Series: Bad Day 2026 WEB-DL",
+        "Switched to Movies: Bad Day 2026 WEB-DL",
+      ]
+    )
+  }
+
   private func makeModel(
     settingsStore: SettingsStore,
     client: QBittorrentClient = QBittorrentClient(),
@@ -388,6 +468,25 @@ final class AppModelIntegrationTests: XCTestCase {
       try? await Task.sleep(for: .milliseconds(10))
     }
     XCTFail("Torrent submission did not finish")
+  }
+
+  private static func requestBodyText(_ request: URLRequest) -> String? {
+    let bodyData =
+      request.httpBody
+      ?? request.httpBodyStream.map { stream in
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 4096)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+          let count = stream.read(buffer, maxLength: 4096)
+          if count <= 0 { break }
+          data.append(buffer, count: count)
+        }
+        return data
+      }
+    return bodyData.flatMap { String(data: $0, encoding: .utf8) }
   }
 
   private func waitForCategoryLoad(_ model: AppModel) async {

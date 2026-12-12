@@ -3,6 +3,18 @@ import Combine
 import MagnetLinkerCore
 import UserNotifications
 
+public struct LastAddedTorrent: Equatable, Sendable {
+  public let hash: String
+  public let name: String?
+  public var kind: ContentKind
+
+  public init(hash: String, name: String?, kind: ContentKind) {
+    self.hash = hash
+    self.name = name
+    self.kind = kind
+  }
+}
+
 @MainActor
 public final class AppModel: ObservableObject {
   public static let shared = AppModel()
@@ -16,6 +28,8 @@ public final class AppModel: ObservableObject {
   @Published public private(set) var connectionTestSucceeded: Bool?
   @Published public private(set) var canRetryLastSubmission = false
   @Published public private(set) var isSubmitting = false
+  @Published public private(set) var lastAddedTorrent: LastAddedTorrent?
+  @Published public private(set) var isSwitchingKind = false
   @Published public private(set) var qbittorrentCategories: [QBittorrentCategory] = []
   @Published public private(set) var isLoadingCategories = false
   @Published public private(set) var categoryLoadMessage = ""
@@ -323,6 +337,39 @@ public final class AppModel: ObservableObject {
     startSubmission(pendingSubmission, isRetry: true)
   }
 
+  public func switchLastAddedTorrentKind() {
+    guard !isSubmitting, !isSwitchingKind, let current = lastAddedTorrent else { return }
+    let targetKind: ContentKind = current.kind == .movie ? .series : .movie
+    let targetLabel = targetKind == .movie ? "Movies" : "Series"
+    isSwitchingKind = true
+
+    Task {
+      defer { isSwitchingKind = false }
+      do {
+        let credentials = try credentialStore.load()
+        try await client.updateTorrentKind(
+          hash: current.hash,
+          url: settings.qbittorrentURL,
+          credentials: credentials,
+          settings: settings,
+          kind: targetKind
+        )
+        if lastAddedTorrent?.hash == current.hash {
+          lastAddedTorrent?.kind = targetKind
+        }
+        if let name = current.name, !name.isEmpty {
+          status = "Switched to \(targetLabel): \(name)"
+        } else {
+          status = "Switched to \(targetLabel)"
+        }
+        sendNotification(status, failurePrefix: "Torrent was switched, but")
+      } catch {
+        status = error.localizedDescription
+        showError(status)
+      }
+    }
+  }
+
   func processMagnet(_ magnet: String) {
     guard magnet.lowercased().hasPrefix("magnet:") else {
       status = "Enter a valid magnet link"
@@ -378,8 +425,10 @@ public final class AppModel: ObservableObject {
       do {
         let credentials = try credentialStore.load()
         let result: TorrentSubmissionResult
+        let submittedHash: String?
         switch submission {
         case .magnet(let magnet, let kind, _, _):
+          submittedHash = QBittorrentClient.infoHash(forMagnet: magnet)
           result = try await client.addMagnet(
             magnet,
             url: settings.qbittorrentURL,
@@ -391,6 +440,9 @@ public final class AppModel: ObservableObject {
           let accessed = url.startAccessingSecurityScopedResource()
           defer {
             if accessed { url.stopAccessingSecurityScopedResource() }
+          }
+          submittedHash = (try? Data(contentsOf: url)).flatMap {
+            QBittorrentClient.infoHash(forTorrentFile: $0)
           }
           result = try await client.addTorrentFile(
             at: url,
@@ -405,6 +457,13 @@ public final class AppModel: ObservableObject {
         canRetryLastSubmission = false
         switch result {
         case .added:
+          if let submittedHash {
+            lastAddedTorrent = LastAddedTorrent(
+              hash: submittedHash,
+              name: submission.displayName,
+              kind: submission.kind
+            )
+          }
           completeSubmission(
             autoGuessedKind: submission.autoGuessed ? submission.kind : nil,
             displayName: submission.displayName

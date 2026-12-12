@@ -167,6 +167,83 @@ public actor QBittorrentClient {
     return .added
   }
 
+  public static func infoHash(forMagnet magnet: String) -> String? {
+    TorrentInfoHash.fromMagnet(magnet)
+  }
+
+  public static func infoHash(forTorrentFile data: Data) -> String? {
+    TorrentInfoHash.fromTorrentFile(data)
+  }
+
+  public func updateTorrentKind(
+    hash: String,
+    url: String,
+    credentials: Credentials?,
+    settings: AppSettings,
+    kind: ContentKind
+  ) async throws {
+    let base = try baseURL(url)
+    guard let credentials else { throw QBittorrentError.missingCredentials }
+    try await login(baseURL: base, credentials: credentials)
+
+    if let category = category(settings: settings, kind: kind) {
+      var categoryRequest = URLRequest(url: endpoint("torrents/setCategory", baseURL: base))
+      categoryRequest.httpMethod = "POST"
+      categoryRequest.timeoutInterval = 15
+      categoryRequest.setValue(
+        "application/x-www-form-urlencoded; charset=utf-8",
+        forHTTPHeaderField: "Content-Type"
+      )
+      categoryRequest.httpBody = formEncoded([
+        "hashes": hash,
+        "category": category,
+      ])
+      let (catData, catResponse) = try await send(
+        categoryRequest,
+        action: "Could not update the torrent category in qBittorrent"
+      )
+      try validate(catResponse, data: catData, action: "Could not update the torrent category")
+    }
+
+    if let path = savePath(settings: settings, kind: kind) {
+      var locationRequest = URLRequest(url: endpoint("torrents/setLocation", baseURL: base))
+      locationRequest.httpMethod = "POST"
+      locationRequest.timeoutInterval = 15
+      locationRequest.setValue(
+        "application/x-www-form-urlencoded; charset=utf-8",
+        forHTTPHeaderField: "Content-Type"
+      )
+      locationRequest.httpBody = formEncoded([
+        "hashes": hash,
+        "location": path,
+      ])
+      let (locData, locResponse) = try await send(
+        locationRequest,
+        action: "Could not move the torrent in qBittorrent"
+      )
+      try validate(locResponse, data: locData, action: "Could not move the torrent")
+    } else {
+      var autoMgmtRequest = URLRequest(
+        url: endpoint("torrents/setAutoManagement", baseURL: base))
+      autoMgmtRequest.httpMethod = "POST"
+      autoMgmtRequest.timeoutInterval = 15
+      autoMgmtRequest.setValue(
+        "application/x-www-form-urlencoded; charset=utf-8",
+        forHTTPHeaderField: "Content-Type"
+      )
+      autoMgmtRequest.httpBody = formEncoded([
+        "hashes": hash,
+        "enable": "true",
+      ])
+      let (autoData, autoResponse) = try await send(
+        autoMgmtRequest,
+        action: "Could not enable automatic torrent management in qBittorrent"
+      )
+      try validate(
+        autoResponse, data: autoData, action: "Could not enable automatic torrent management")
+    }
+  }
+
   public func addTorrentFile(
     at fileURL: URL,
     url: String,
